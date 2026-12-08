@@ -6,6 +6,16 @@
 
 GitHub 下载：[下载最新版 BatchPrintTool.exe](https://github.com/CRR3707/BatchPrintTool/releases/latest/download/BatchPrintTool.exe)
 
+## 界面截图
+
+### 批量打印主界面
+
+![批量打印主界面：文件队列、逐文件打印配置、右侧打印预览](docs/main-window.png)
+
+### 打印设置与预览
+
+![打印设置：一张多页、页面顺序、打印配置、上一文件/下一文件、双面预览](docs/settings-preview.png)
+
 ## 功能
 
 - 批量添加文件或文件夹，逐份设置“打印页面范围”和“份数”
