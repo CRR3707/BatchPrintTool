@@ -19,6 +19,7 @@ from print_options import (
     page_is_portrait,
     page_pixels_for_target,
 )
+from i18n import tr
 
 
 class PrintError(RuntimeError):
@@ -87,10 +88,10 @@ def _create_printer(options: PrintOptions, output_path: str | None) -> QPrinter:
         return printer
     info = QPrinterInfo.printerInfo(options.printer_name)
     if info.isNull():
-        raise PrintError("没有可用的打印机，请先在打印设置中选择打印机。")
+        raise PrintError(tr("没有可用的打印机，请先在打印设置中选择打印机。"))
     printer = QPrinter(info, QPrinter.PrinterMode.HighResolution)
     if not printer.isValid() or printer.printerName() != options.printer_name:
-        raise PrintError("打印机不可用，请检查连接或重新选择打印机。")
+        raise PrintError(tr("打印机不可用，请检查连接或重新选择打印机。"))
     return printer
 
 
@@ -111,15 +112,15 @@ def print_document(pdf_path: str, options: PrintOptions, *, output_path: str | N
     doc = pymupdf.open(pdf_path)
     try:
         if doc.needs_pass and not doc.authenticate(password or ""):
-            raise PrintError("PDF 需要密码，无法打印。")
+            raise PrintError(tr("PDF 需要密码，无法打印。"))
         sizes = {index: page_size_mm(doc, index) for index in range(doc.page_count)}
         sheets = build_sheets(doc.page_count, options,
                               lambda index: page_is_portrait(sizes[index]))
         if not sheets:
-            raise PrintError("没有可打印的页面。")
+            raise PrintError(tr("没有可打印的页面。"))
         faces = _face_list(sheets, options)
         if not faces:
-            raise PrintError("没有可打印的页面。")
+            raise PrintError(tr("没有可打印的页面。"))
 
         printer = _create_printer(options, output_path)
         duplex = options.duplex
@@ -143,7 +144,7 @@ def print_document(pdf_path: str, options: PrintOptions, *, output_path: str | N
 
         painter = QPainter()
         if not painter.begin(printer):
-            raise PrintError("无法启动打印任务，请检查打印机连接和驱动。")
+            raise PrintError(tr("无法启动打印任务，请检查打印机连接和驱动。"))
         try:
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             applied_portrait = faces[0][1]
@@ -152,16 +153,16 @@ def print_document(pdf_path: str, options: PrintOptions, *, output_path: str | N
                     printer.abort()
                     raise PrintCancelled()
                 if progress:
-                    progress(position, len(faces), f"正在发送第 {position + 1} / {len(faces)} 面")
+                    progress(position, len(faces), tr("正在发送第 {p0} / {p1} 面", p0=position + 1, p1=len(faces)))
                 if position > 0:
                     if portrait != applied_portrait:
                         geometry = apply_sheet_layout(printer, options, portrait)
                         applied_portrait = portrait
                     if not printer.newPage():
-                        raise PrintError(f"发送第 {position + 1} 面失败，请检查打印机状态。")
+                        raise PrintError(tr("发送第 {p0} 面失败，请检查打印机状态。", p0=position + 1))
                 viewport = painter.viewport()
                 if viewport.width() <= 0 or viewport.height() <= 0:
-                    raise PrintError("打印机没有提供有效的可打印区域。")
+                    raise PrintError(tr("打印机没有提供有效的可打印区域。"))
                 draw_rect = QRectF(viewport)
                 if portrait and draw_rect.width() > draw_rect.height():
                     draw_rect = QRectF(draw_rect.x(), draw_rect.y(), draw_rect.height(), draw_rect.width())
@@ -188,9 +189,9 @@ def print_document(pdf_path: str, options: PrintOptions, *, output_path: str | N
                     if options.borders:
                         draw_cell_border(painter, cell, options, draw_rect.width())
             if progress:
-                progress(len(faces), len(faces), "正在提交打印队列")
+                progress(len(faces), len(faces), tr("正在提交打印队列"))
             if not painter.end():
-                raise PrintError("结束打印任务失败，请检查打印机队列。")
+                raise PrintError(tr("结束打印任务失败，请检查打印机队列。"))
         except Exception:
             printer.abort()
             if painter.isActive():
@@ -204,5 +205,5 @@ def render_preview_page(pdf_path: str, page_index: int, width: int, options: Pri
                         password: str = "") -> QImage:
     with pymupdf.open(pdf_path) as doc:
         if doc.needs_pass and not doc.authenticate(password or ""):
-            raise PrintError("PDF 需要密码，无法预览。")
+            raise PrintError(tr("PDF 需要密码，无法预览。"))
         return render_page(doc, page_index, width, options)

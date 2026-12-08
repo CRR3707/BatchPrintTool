@@ -12,6 +12,8 @@
 
 GitHub 下载：[下载最新版 BatchPrintTool.exe](https://github.com/CRR3707/BatchPrintTool/releases/latest/download/BatchPrintTool.exe)
 
+当前版本：**v1.1.0** · [版本更新记录](CHANGELOG.md)
+
 ## 界面截图
 
 ### 批量打印主界面
@@ -36,6 +38,7 @@ GitHub 下载：[下载最新版 BatchPrintTool.exe](https://github.com/CRR3707/
 - 可把当前打印设置保存为命名配置；文件列表最右侧每行可单独选择不同配置
 - 打印设置页提供“上一文件 / 下一文件”按钮，快速切换文件预览
 - 文件列表右侧带打印预览窗，点击文件即可查看当前打印版式
+- 支持简体中文 / English 界面切换，语言菜单位于“语言 / Language”
 - 显示每个文件的打印状态、总页数、预计耗纸量；失败文件不阻塞后续文件
 
 ## 运行源码

@@ -8,6 +8,7 @@ from PyQt6.QtGui import QColor, QImage, QPageSize, QPainter, QPen
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from print_engine import render_page
+from i18n import tr
 from print_options import (
     PrintOptions,
     build_sheets,
@@ -26,7 +27,7 @@ class PdfPreviewSource:
         self.doc = pymupdf.open(path)
         if self.doc.needs_pass and not self.doc.authenticate(password or ""):
             self.doc.close()
-            raise ValueError("PDF 需要密码，无法预览。")
+            raise ValueError(tr("PDF 需要密码，无法预览。"))
         self.page_count = self.doc.page_count
         self.sizes = []
         for index in range(self.page_count):
@@ -120,11 +121,11 @@ class SheetPreview(QWidget):
         return QSize(620, 430)
 
     def _page_label(self, page_index: int | None) -> str:
-        return "空白" if page_index is None else f"第 {page_index + 1} 页"
+        return tr("空白") if page_index is None else tr("第 {p0} 页", p0=page_index + 1)
 
     def _face_label(self, indices: tuple[int | None, ...]) -> str:
         if not indices:
-            return "空白"
+            return tr("空白")
         return " · ".join(self._page_label(index) for index in indices)
 
     def _paper_mm(self) -> tuple[float, float]:
@@ -145,21 +146,21 @@ class SheetPreview(QWidget):
         painter.fillRect(self.rect(), QColor("#EDF2F1"))
         if self.source is None or not self.sheets:
             painter.setPen(QColor("#64748B"))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "当前没有可打印的页面")
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, tr("当前没有可打印的页面"))
             return
         sheet = self.sheets[self.sheet_index]
         duplex = self.options.duplex != "none"
         if self.options.layout == "booklet":
             if self.options.booklet_sides == "back":
-                faces = [(face_pages(sheet, True), True, "背面")]
+                faces = [(face_pages(sheet, True), True, tr("背面"))]
             elif self.options.booklet_sides == "front":
-                faces = [(face_pages(sheet), False, "正面")]
+                faces = [(face_pages(sheet), False, tr("正面"))]
             else:
-                faces = [(face_pages(sheet), False, "正面"), (face_pages(sheet, True), True, "背面")]
+                faces = [(face_pages(sheet), False, tr("正面")), (face_pages(sheet, True), True, tr("背面"))]
         else:
-            faces = [(face_pages(sheet), False, "正面")]
+            faces = [(face_pages(sheet), False, tr("正面"))]
             if duplex and sheet.back:
-                faces.append((face_pages(sheet, True), True, "背面"))
+                faces.append((face_pages(sheet, True), True, tr("背面")))
 
         paper_w, paper_h = self._paper_mm()
         gap = 16.0

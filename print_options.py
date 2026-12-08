@@ -8,6 +8,8 @@ from PyQt6.QtCore import QMarginsF, QRectF
 from PyQt6.QtGui import QColor, QImage, QPageLayout, QPageSize, QPainter, QPen
 from PyQt6.QtPrintSupport import QPrinter
 
+from i18n import tr
+
 
 PRINT_DPI = 300
 MAX_PRINT_PX = 5000
@@ -62,21 +64,21 @@ class PrintOptions:
 
     def validate(self) -> None:
         if self.layout not in ("normal", "booklet"):
-            raise ValueError("不支持的排版方式。")
+            raise ValueError(tr("不支持的排版方式。"))
         if not (1 <= self.columns <= 8 and 1 <= self.rows <= 8):
-            raise ValueError("行列数必须在 1～8 之间。")
+            raise ValueError(tr("行列数必须在 1～8 之间。"))
         if self.columns * self.rows > 36:
-            raise ValueError("每面最多 36 页。")
+            raise ValueError(tr("每面最多 36 页。"))
         if self.page_order not in {key for key, _ in PAGE_ORDERS}:
-            raise ValueError("不支持的页面顺序。")
+            raise ValueError(tr("不支持的页面顺序。"))
         if self.duplex not in ("none", "long_edge", "short_edge"):
-            raise ValueError("不支持的双面方式。")
+            raise ValueError(tr("不支持的双面方式。"))
         if self.booklet_binding not in ("left", "right") or self.booklet_sides not in ("both", "front", "back"):
-            raise ValueError("不支持的小册子设置。")
+            raise ValueError(tr("不支持的小册子设置。"))
         if self.scale_mode not in ("shrink", "fit", "actual"):
-            raise ValueError("不支持的缩放方式。")
+            raise ValueError(tr("不支持的缩放方式。"))
         if self.color_mode not in ("color", "grayscale"):
-            raise ValueError("不支持的颜色模式。")
+            raise ValueError(tr("不支持的颜色模式。"))
 
 
 @dataclass(frozen=True)
@@ -210,7 +212,7 @@ def content_target(cell: QRectF, page_size: tuple[float, float], units_per_mm: f
                    options: PrintOptions) -> tuple[QRectF, int]:
     """Return the destination rect and a 0/90 rotation that fits the page."""
     if options.scale_mode not in ("shrink", "fit", "actual"):
-        raise ValueError("不支持的打印缩放方式。")
+        raise ValueError(tr("不支持的打印缩放方式。"))
     width = page_size[0] * 25.4 / 72 * units_per_mm
     height = page_size[1] * 25.4 / 72 * units_per_mm
     if min(width, height, cell.width(), cell.height()) <= 0:

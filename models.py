@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 import os
 
+from i18n import tr
 from print_options import PrintOptions
 
 
@@ -11,9 +12,9 @@ def parse_page_range(spec: str, count: int) -> list[int]:
     """1-based page range such as '1-3,5' -> [0,1,2,4]."""
     text = spec.translate(str.maketrans({"，": ",", "；": ",", ";": ",", "\u3000": " "})).strip()
     if not text:
-        raise ValueError("请输入页码范围，例如 1-3,5")
+        raise ValueError(tr("请输入页码范围，例如 1-3,5"))
     if count < 1:
-        raise ValueError("文档没有页面")
+        raise ValueError(tr("文档没有页面"))
     result: list[int] = []
     for raw in text.split(","):
         part = raw.strip()
@@ -26,14 +27,14 @@ def parse_page_range(spec: str, count: int) -> list[int]:
             else:
                 start = stop = int(part)
         except ValueError as exc:
-            raise ValueError(f"无法识别页码「{part}」") from exc
+            raise ValueError(tr("无法识别页码「{p0}」", p0=part)) from exc
         if start < 1 or stop < 1 or start > count or stop > count:
-            raise ValueError(f"页码 {start}-{stop} 超出当前 1～{count} 页")
+            raise ValueError(tr("页码 {p0}-{p1} 超出当前 1～{p2} 页", p0=start, p1=stop, p2=count))
         if start > stop:
-            raise ValueError(f"页码范围 {start}-{stop} 无效")
+            raise ValueError(tr("页码范围 {p0}-{p1} 无效", p0=start, p1=stop))
         result.extend(range(start - 1, stop))
     if not result:
-        raise ValueError("请输入页码范围，例如 1-3,5")
+        raise ValueError(tr("请输入页码范围，例如 1-3,5"))
     return result
 
 
@@ -78,7 +79,7 @@ class DocumentItem:
 
     @property
     def status_text(self) -> str:
-        return STATUS_TEXT.get(self.state, "待打印")
+        return tr(STATUS_TEXT.get(self.state, "待打印"))
 
     def apply_range(self, text: str) -> bool:
         self.range_text = text

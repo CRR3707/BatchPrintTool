@@ -14,17 +14,20 @@ def main() -> int:
     from PyQt6.QtWidgets import QApplication
 
     from batch_window import BatchPrintWindow
+    import i18n
     from office_convert import SUPPORTED_SUFFIXES
     from ui_theme import apply_app_style, make_app_icon
 
+    i18n.initialize()
     app = QApplication(sys.argv)
-    translator = QTranslator(app)
-    if translator.load(
-        QLocale(QLocale.Language.Chinese, QLocale.Country.China),
-        "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath),
-    ):
-        app.installTranslator(translator)
-    app.setApplicationName("批量打印")
+    if i18n.current_language() == "zh-CN":
+        translator = QTranslator(app)
+        if translator.load(
+            QLocale(QLocale.Language.Chinese, QLocale.Country.China),
+            "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath),
+        ):
+            app.installTranslator(translator)
+    app.setApplicationName(i18n.tr("批量打印"))
     app.setOrganizationName("BatchPrintTool")
     app.setWindowIcon(make_app_icon())
     app.setStyle("Fusion")

@@ -161,6 +161,38 @@ def test_settings_dialog_scope_and_options(qapp, tmp_path):
         window.close()
 
 
+def test_language_switch_translates_ui_and_persists(qapp, tmp_path, monkeypatch):
+    import i18n
+    settings_path = tmp_path / "settings.ini"
+    monkeypatch.setenv("BATCH_PRINT_TOOL_SETTINGS", str(settings_path))
+    i18n.initialize()
+    i18n.set_language("en")
+    i18n.initialize()
+    assert i18n.current_language() == "en"
+    first = _pdf(tmp_path / "first.pdf", 2)
+    window = BatchPrintWindow()
+    dialog = None
+    try:
+        window.add_paths([first])
+        assert window.btn_add.text() == "Add files…"
+        assert window.table.horizontalHeaderItem(0).text() == "File name"
+        assert window.menuBar().actions()[0].text() == "File"
+        assert window.statusBar().currentMessage() == "Ready"
+        dialog = SettingsDialog(window, window.items, window.items[0], "all",
+                                window.items[0].options,
+                                profile_store=ProfileStore(tmp_path / "profiles.json"))
+        assert dialog.windowTitle() == "Print settings"
+        assert dialog.tabs.tabText(0) == "Page size"
+        assert dialog.btn_save_profile.text() == "Save profile…"
+    finally:
+        if dialog is not None:
+            dialog.close()
+        window.close()
+        i18n.set_language("zh-CN")
+        i18n.initialize()
+    assert i18n.current_language() == "zh-CN"
+
+
 def test_batch_window_preview_follows_current_row(qapp, tmp_path):
     first = _pdf(tmp_path / "first.pdf", 3)
     second = _pdf(tmp_path / "second.pdf", 1)

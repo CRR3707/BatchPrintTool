@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
 )
 
 from models import DocumentItem
+from i18n import tr, translate_ui
 from preview import PdfPreviewSource, SheetPreview
 from print_engine import available_printers, supported_papers
 from print_options import PAGE_ORDERS, PAPER_CHOICES, PrintOptions
@@ -62,8 +63,9 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("打印设置")
         self.setWindowIcon(make_app_icon())
-        self.setMinimumSize(1040, 680)
-        self.resize(1120, 760)
+        self.setMinimumSize(1080, 680)
+        available = self.screen().availableGeometry()
+        self.resize(min(1200, available.width() - 40), min(780, available.height() - 60))
         self.items = list(items)
         self.preview_item = preview_item
         self.scope = scope
@@ -98,12 +100,13 @@ class SettingsDialog(QDialog):
         self._refresh_preview()
         self.preview.sheet_changed.connect(self._update_navigation)
         self._update_navigation(self.preview.sheet_index)
+        translate_ui(self)
 
     # ------------------------------------------------------------------ UI
     def _build_categories(self) -> QWidget:
         frame = QFrame()
         frame.setObjectName("card")
-        frame.setFixedWidth(154)
+        frame.setFixedWidth(176)
         layout = QVBoxLayout(frame)
         layout.setContentsMargins(8, 10, 8, 10)
         layout.setSpacing(6)
@@ -111,18 +114,18 @@ class SettingsDialog(QDialog):
         title.setObjectName("section")
         layout.addWidget(title)
         self.category_list = QListWidget()
-        self.category_list.setFixedWidth(136)
+        self.category_list.setFixedWidth(158)
         counts = {
             "pdf": sum(1 for item in self.items if item.kind == "pdf"),
             "word": sum(1 for item in self.items if item.kind == "word"),
             "excel": sum(1 for item in self.items if item.kind == "excel"),
         }
         rows = (
-            ("all", f"全部文件 ({len(self.items)})"),
-            ("pdf", f"PDF 文档 ({counts['pdf']})"),
-            ("word", f"Word 文档 ({counts['word']})"),
-            ("excel", f"Excel 表格 ({counts['excel']})"),
-            ("current", "当前文档"),
+            ("all", tr("全部文件 ({p0})", p0=len(self.items))),
+            ("pdf", tr("PDF 文档 ({p0})", p0=counts["pdf"])),
+            ("word", tr("Word 文档 ({p0})", p0=counts["word"])),
+            ("excel", tr("Excel 表格 ({p0})", p0=counts["excel"])),
+            ("current", tr("当前文档")),
         )
         for scope, text in rows:
             item = QListWidgetItem(text)
@@ -142,7 +145,7 @@ class SettingsDialog(QDialog):
         scroll = QScrollArea()
         scroll.setObjectName("settingsScroll")
         scroll.setWidgetResizable(True)
-        scroll.setFixedWidth(372)
+        scroll.setFixedWidth(400)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         inner = QWidget()
         inner.setObjectName("settingsInner")
@@ -163,10 +166,10 @@ class SettingsDialog(QDialog):
         self.combo_profile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.combo_profile.currentIndexChanged.connect(self._on_profile_selected)
         self.btn_save_profile = QPushButton("保存配置…")
-        self.btn_save_profile.setFixedWidth(92)
+        self.btn_save_profile.setFixedWidth(116)
         self.btn_save_profile.clicked.connect(self._save_profile)
         self.btn_delete_profile = QPushButton("删除")
-        self.btn_delete_profile.setFixedWidth(50)
+        self.btn_delete_profile.setFixedWidth(64)
         self.btn_delete_profile.setEnabled(False)
         self.btn_delete_profile.clicked.connect(self._delete_profile)
         profile_row.addWidget(self.combo_profile, 1)
@@ -184,7 +187,7 @@ class SettingsDialog(QDialog):
         self.combo_printer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.combo_printer.currentIndexChanged.connect(self._on_printer_changed)
         self.btn_printer_props = QPushButton("属性")
-        self.btn_printer_props.setFixedWidth(56)
+        self.btn_printer_props.setFixedWidth(96)
         self.btn_printer_props.clicked.connect(self._show_printer_properties)
         printer_row.addWidget(self.combo_printer, 1)
         printer_row.addWidget(self.btn_printer_props)
@@ -212,7 +215,7 @@ class SettingsDialog(QDialog):
         self.spin_margin.setRange(0, 50)
         self.spin_margin.setDecimals(1)
         self.spin_margin.setSingleStep(1)
-        self.spin_margin.setSuffix(" 毫米")
+        self.spin_margin.setSuffix(tr(" 毫米"))
         self.spin_margin.valueChanged.connect(self._changed)
         layout.addWidget(self._field("页边距", self.spin_margin))
         orientation = QHBoxLayout()
@@ -308,8 +311,8 @@ class SettingsDialog(QDialog):
             button.setCheckable(True)
             button.setIcon(order_icon(mode))
             button.setIconSize(QSize(34, 27))
-            button.setToolTip(tip)
-            button.setAccessibleName(tip)
+            button.setToolTip(tr(tip))
+            button.setAccessibleName(tr(tip))
             button.clicked.connect(lambda checked=False, value=mode: self._set_order(value))
             self.order_group.addButton(button)
             self._order_buttons[mode] = button
@@ -490,7 +493,7 @@ class SettingsDialog(QDialog):
         self._syncing_profile = True
         try:
             self.combo_profile.clear()
-            self.combo_profile.addItem("手动设置", "")
+            self.combo_profile.addItem(tr("手动设置"), "")
             for name in names:
                 self.combo_profile.addItem(name, name)
             index = self.combo_profile.findData(selected) if selected else 0
@@ -500,11 +503,11 @@ class SettingsDialog(QDialog):
         self.active_profile = selected if selected in names else ""
         self.btn_delete_profile.setEnabled(bool(self.active_profile))
         if self.active_profile:
-            self.profile_hint.setText(f"当前使用配置：{self.active_profile}")
+            self.profile_hint.setText(tr("当前使用配置：{p0}", p0=self.active_profile))
         elif names:
-            self.profile_hint.setText("选择配置可复用版式；保存后可在文件列表最右侧逐份选择。")
+            self.profile_hint.setText(tr("选择配置可复用版式；保存后可在文件列表最右侧逐份选择。"))
         else:
-            self.profile_hint.setText("还没有保存的打印配置。调整好设置后点“保存配置…”。")
+            self.profile_hint.setText(tr("还没有保存的打印配置。调整好设置后点“保存配置…”。"))
 
     def _on_profile_selected(self) -> None:
         if self._syncing_profile:
@@ -516,7 +519,7 @@ class SettingsDialog(QDialog):
             return
         options = self.profile_store.options(name)
         if options is None:
-            QMessageBox.warning(self, "打印配置", f"找不到配置“{name}”。")
+            QMessageBox.warning(self, tr("打印配置"), tr("找不到配置“{p0}”。", p0=name))
             self._reload_profiles("")
             return
         self._loading = True
@@ -526,13 +529,13 @@ class SettingsDialog(QDialog):
             self._loading = False
         self.active_profile = name
         self.btn_delete_profile.setEnabled(True)
-        self.profile_hint.setText(f"当前使用配置：{name}")
+        self.profile_hint.setText(tr("当前使用配置：{p0}", p0=name))
         self._update_control_visibility()
         self._refresh_preview()
 
     def _save_profile(self) -> None:
-        default = self.active_profile or "我的打印配置"
-        name, ok = QInputDialog.getText(self, "保存打印配置", "配置名称：", text=default)
+        default = self.active_profile or tr("我的打印配置")
+        name, ok = QInputDialog.getText(self, tr("保存打印配置"), tr("配置名称："), text=default)
         if not ok:
             return
         name = name.strip()
@@ -540,32 +543,32 @@ class SettingsDialog(QDialog):
             return
         if name in self.profile_store.names():
             if QMessageBox.question(
-                self, "覆盖打印配置", f"配置“{name}”已经存在，要覆盖吗？",
+                self, tr("覆盖打印配置"), tr("配置“{p0}”已经存在，要覆盖吗？", p0=name),
             ) != QMessageBox.StandardButton.Yes:
                 return
         try:
             self.profile_store.save(name, self._collect_options())
         except ProfileError as exc:
-            QMessageBox.warning(self, "保存打印配置", str(exc))
+            QMessageBox.warning(self, tr("保存打印配置"), str(exc))
             return
         self._reload_profiles(name)
-        self.profile_hint.setText(f"已保存配置：{name}")
+        self.profile_hint.setText(tr("已保存配置：{p0}", p0=name))
 
     def _delete_profile(self) -> None:
         name = self.combo_profile.currentData() or ""
         if not name:
             return
         if QMessageBox.question(
-            self, "删除打印配置", f"要删除配置“{name}”吗？",
+            self, tr("删除打印配置"), tr("要删除配置“{p0}”吗？", p0=name),
         ) != QMessageBox.StandardButton.Yes:
             return
         try:
             self.profile_store.delete(name)
         except ProfileError as exc:
-            QMessageBox.warning(self, "删除打印配置", str(exc))
+            QMessageBox.warning(self, tr("删除打印配置"), str(exc))
             return
         self._reload_profiles("")
-        self.profile_hint.setText(f"已删除配置：{name}")
+        self.profile_hint.setText(tr("已删除配置：{p0}", p0=name))
 
     # --------------------------------------------------------------- scope
     def _scope_items(self, scope: str) -> list[DocumentItem]:
@@ -633,7 +636,7 @@ class SettingsDialog(QDialog):
             self.preview.source = None
             self.preview.sheets = []
             self.preview.update()
-            self.summary_label.setText(f"无法预览：{exc}")
+            self.summary_label.setText(tr("无法预览：{p0}", p0=exc))
             self._update_file_navigation()
             return
         self.preview.set_document(self._source, self._collect_options())
@@ -838,7 +841,7 @@ class SettingsDialog(QDialog):
                 self._syncing_profile = False
             self.active_profile = ""
             self.btn_delete_profile.setEnabled(False)
-            self.profile_hint.setText("设置已修改；保存为新配置可复用。")
+            self.profile_hint.setText(tr("设置已修改；保存为新配置可复用。"))
         self._update_control_visibility()
         self._refresh_preview()
 
@@ -847,25 +850,26 @@ class SettingsDialog(QDialog):
         self.preview.set_options(options)
         self._update_navigation(self.preview.sheet_index)
         if self.preview_item is None:
-            self.summary_label.setText("当前没有可打印的文档。")
+            self.summary_label.setText(tr("当前没有可打印的文档。"))
             return
         if self.preview_item.range_error:
-            self.summary_label.setText(f"页码范围无效：{self.preview_item.range_error}")
+            self.summary_label.setText(tr("页码范围无效：{p0}", p0=self.preview_item.range_error))
             self._update_file_navigation()
             return
         sheets = self.preview.sheet_count
         paper = QPageSize(options.paper or QPageSize.PageSizeId.A4).name()
-        direction = "横向" if options.orientation == "landscape" or options.layout == "booklet" else "纵向"
+        direction = tr("横向") if options.orientation == "landscape" or options.layout == "booklet" else tr("纵向")
         self.summary_label.setText(
-            f"{len(self.preview_item.indices)} 页内容 → 需要 {sheets} 张纸 · {direction} {paper}"
-            f" · 实际页边距 {options.margin_mm:.1f} 毫米"
+            tr("{p0} 页内容 → 需要 {p1} 张纸 · {p2} {p3} · 实际页边距 {p4} 毫米",
+               p0=len(self.preview_item.indices), p1=sheets, p2=direction, p3=paper,
+               p4=f"{options.margin_mm:.1f}")
         )
         self._update_file_navigation()
 
     def _update_navigation(self, index: int) -> None:
         total = self.preview.sheet_count
         current = index + 1 if total else 0
-        self.label_sheet.setText(f"第 {current} / {total} 张纸" if total else "没有可打印的纸张")
+        self.label_sheet.setText(tr("第 {p0} / {p1} 张纸", p0=current, p1=total) if total else tr("没有可打印的纸张"))
         self.btn_prev.setEnabled(current > 1)
         self.btn_next.setEnabled(0 < current < total)
 
@@ -880,10 +884,10 @@ class SettingsDialog(QDialog):
         if self.preview_item is not None:
             current = next((index for index, item in enumerate(files) if item is self.preview_item), -1)
         if current >= 0:
-            self.label_file.setText(f"文件 {current + 1} / {len(files)} · {self.preview_item.name}")
+            self.label_file.setText(tr("文件 {p0} / {p1} · {p2}", p0=current + 1, p1=len(files), p2=self.preview_item.name))
             self.label_file.setToolTip(f"{current + 1} / {len(files)} · {self.preview_item.path}")
         else:
-            self.label_file.setText("文件 0 / 0")
+            self.label_file.setText(tr("文件 0 / 0"))
             self.label_file.setToolTip("")
         enabled = len(files) > 1 and current >= 0
         self.btn_prev_file.setEnabled(enabled)

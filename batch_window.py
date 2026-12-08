@@ -5,11 +5,13 @@ from dataclasses import replace
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 
 import pymupdf
 from PyQt6.QtCore import Qt, QEventLoop, QSize, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction
+from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -37,6 +39,8 @@ from PyQt6.QtWidgets import (
 )
 
 from models import DocumentItem, STATUS_TEXT
+import i18n
+from i18n import tr, translate_ui
 from office_convert import (
     SUPPORTED_SUFFIXES,
     ConversionError,
@@ -49,6 +53,7 @@ from print_options import PrintOptions, build_sheets, page_is_portrait
 from profile_store import ProfileError, ProfileStore
 from settings_dialog import SettingsDialog
 from ui_theme import file_icon, gear_icon, make_app_icon, trash_icon
+from version import __version__
 
 
 class ConvertThread(QThread):
@@ -72,7 +77,7 @@ class ConvertThread(QThread):
 class BatchPrintWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("批量打印 · 免安装版")
+        self.setWindowTitle(tr("批量打印 · 免安装版"))
         self.setWindowIcon(make_app_icon())
         self.setMinimumSize(1040, 600)
         available = self.screen().availableGeometry()
@@ -107,9 +112,10 @@ class BatchPrintWindow(QMainWindow):
         body.addWidget(self._build_preview_pane(), 0)
         root.addLayout(body, 1)
         root.addLayout(self._build_footer())
-        self.statusBar().showMessage("就绪")
+        self.statusBar().showMessage(tr("就绪"))
         self._build_menu()
         self._update_summary()
+        translate_ui(self)
         self.setAcceptDrops(True)
 
     # ------------------------------------------------------------------ UI
@@ -267,31 +273,41 @@ class BatchPrintWindow(QMainWindow):
         return footer
 
     def _build_menu(self) -> None:
-        file_menu = self.menuBar().addMenu("文件")
-        add = QAction("添加文件…", self)
+        file_menu = self.menuBar().addMenu(tr("文件"))
+        add = QAction(tr("添加文件…"), self)
         add.setShortcut("Ctrl+O")
         add.triggered.connect(self.add_files)
-        folder = QAction("添加文件夹…", self)
+        folder = QAction(tr("添加文件夹…"), self)
         folder.setShortcut("Ctrl+Shift+O")
         folder.triggered.connect(self.add_folder)
-        quit_action = QAction("退出", self)
+        quit_action = QAction(tr("退出"), self)
         quit_action.setShortcut("Ctrl+Q")
         quit_action.triggered.connect(self.close)
         file_menu.addAction(add)
         file_menu.addAction(folder)
         file_menu.addSeparator()
         file_menu.addAction(quit_action)
-        help_menu = self.menuBar().addMenu("帮助")
-        about = QAction("关于", self)
+        help_menu = self.menuBar().addMenu(tr("帮助"))
+        about = QAction(tr("关于"), self)
         about.triggered.connect(self._show_about)
         help_menu.addAction(about)
+        language_menu = self.menuBar().addMenu(tr("语言"))
+        language_group = QActionGroup(self)
+        language_group.setExclusive(True)
+        for code, label in i18n.LANGUAGES.items():
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setChecked(i18n.current_language() == code)
+            action.triggered.connect(lambda checked=False, value=code: self._change_language(value))
+            language_group.addAction(action)
+            language_menu.addAction(action)
 
     # --------------------------------------------------------------- adding
     def add_files(self) -> None:
         if self._printing:
             return
         paths, _ = QFileDialog.getOpenFileNames(
-            self, "添加打印文件", "",
+            self, tr("添加打印文件"), "",
             "PDF / Word / Excel (*.pdf *.doc *.docx *.docm *.rtf *.odt *.xls *.xlsx *.xlsm *.xltx *.xltm)",
         )
         if paths:
@@ -300,7 +316,7 @@ class BatchPrintWindow(QMainWindow):
     def add_folder(self) -> None:
         if self._printing:
             return
-        folder = QFileDialog.getExistingDirectory(self, "添加文件夹")
+        folder = QFileDialog.getExistingDirectory(self, tr("添加文件夹"))
         if folder:
             self.add_paths([folder])
 
@@ -317,7 +333,7 @@ class BatchPrintWindow(QMainWindow):
                 pending.append(path)
         if not pending:
             if paths:
-                QMessageBox.information(self, "添加文件", "没有找到可打印的 PDF、Word 或 Excel 文件。")
+                QMessageBox.information(self, tr("添加文件"), tr("没有找到可打印的 PDF、Word 或 Excel 文件。"))
             return
 
         failures: list[tuple[str, str]] = []
@@ -346,10 +362,10 @@ class BatchPrintWindow(QMainWindow):
         self._update_summary()
         self._update_printer_hint()
         if failures:
-            details = "\n".join(f"{name}：{reason}" for name, reason in failures[:5])
+            details = "\n".join(f"{name}: {reason}" for name, reason in failures[:5])
             if len(failures) > 5:
-                details += f"\n另有 {len(failures) - 5} 个文件未能添加。"
-            QMessageBox.warning(self, "部分文件未添加", details)
+                details += "\n" + tr("另有 {p0} 个文件未能添加。", p0=len(failures) - 5)
+            QMessageBox.warning(self, tr("部分文件未添加"), details)
 
     def _expand_paths(self, paths) -> list[str]:
         result = []
@@ -373,35 +389,35 @@ class BatchPrintWindow(QMainWindow):
             try:
                 doc = pymupdf.open(path)
             except Exception as exc:
-                raise ConversionError(f"无法打开 PDF：{exc}") from exc
+                raise ConversionError(tr("无法打开 PDF：{p0}", p0=exc)) from exc
             try:
                 if doc.needs_pass:
                     text, ok = QInputDialog.getText(
-                        self, "加密 PDF", f"{os.path.basename(path)} 需要密码",
+                        self, tr("加密 PDF"), tr("{p0} 需要密码", p0=os.path.basename(path)),
                         QLineEdit.EchoMode.Password,
                     )
                     if not ok:
                         return None
                     if not doc.authenticate(text):
-                        QMessageBox.warning(self, "无法打开", "密码不正确，请重试。")
+                        QMessageBox.warning(self, tr("无法打开"), tr("密码不正确，请重试。"))
                         continue
                     password = text
                 if doc.page_count < 1:
-                    raise ConversionError("文档没有页面。")
+                    raise ConversionError(tr("文档没有页面。"))
                 sizes = []
                 for index in range(doc.page_count):
                     rect = doc.load_page(index).rect
                     sizes.append((rect.width, rect.height))
                 restriction = ""
                 if doc.is_encrypted and not (doc.permissions & pymupdf.PDF_PERM_PRINT):
-                    restriction = "当前密码不允许打印。"
+                    restriction = tr("当前密码不允许打印。")
                 return sizes, password, restriction
             finally:
                 doc.close()
 
     def _convert_file(self, path: str) -> str:
-        dialog = QProgressDialog(f"正在将 {os.path.basename(path)} 转换为 PDF…", None, 0, 0, self)
-        dialog.setWindowTitle("转换文件")
+        dialog = QProgressDialog(tr("正在将 {p0} 转换为 PDF…", p0=os.path.basename(path)), None, 0, 0, self)
+        dialog.setWindowTitle(tr("转换文件"))
         dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
         dialog.setCancelButton(None)
         dialog.setMinimumDuration(0)
@@ -430,7 +446,7 @@ class BatchPrintWindow(QMainWindow):
             dialog.close()
             dialog.deleteLater()
         if result["error"] or not result["pdf"]:
-            raise ConversionError(result["error"] or "转换失败。")
+            raise ConversionError(result["error"] or tr("转换失败。"))
         return result["pdf"]
 
     def _new_item(self, path: str, kind: str, pdf_path: str, sizes, password: str,
@@ -477,7 +493,7 @@ class BatchPrintWindow(QMainWindow):
             self.table.setItem(row, 1, pages)
 
             edit = QLineEdit(item.range_text)
-            edit.setPlaceholderText("例如 1-3, 5")
+            edit.setPlaceholderText(tr("例如 1-3, 5"))
             edit.textChanged.connect(lambda *_: self._range_timer.start())
             edit.editingFinished.connect(self._commit_ranges)
             self._style_range(edit, bool(item.range_error))
@@ -490,7 +506,7 @@ class BatchPrintWindow(QMainWindow):
             copies.valueChanged.connect(lambda value, record=item: self._set_copies(record, value))
             self.table.setCellWidget(row, 3, copies)
 
-            status = QLabel(STATUS_TEXT.get(item.state, "待打印"))
+            status = QLabel(tr(STATUS_TEXT.get(item.state, "待打印")))
             status.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self._style_status(status, item.state)
             self.table.setCellWidget(row, 4, status)
@@ -503,12 +519,12 @@ class BatchPrintWindow(QMainWindow):
             gear = QToolButton()
             gear.setIcon(gear_icon(18))
             gear.setIconSize(QSize(18, 18))
-            gear.setToolTip("单独设置这个文件")
+            gear.setToolTip(tr("单独设置这个文件"))
             gear.clicked.connect(lambda checked=False, record=item: self.open_settings(record))
             trash = QToolButton()
             trash.setIcon(trash_icon(18))
             trash.setIconSize(QSize(18, 18))
-            trash.setToolTip("移除此文件")
+            trash.setToolTip(tr("移除此文件"))
             trash.clicked.connect(lambda checked=False, record=item: self.remove_item(record))
             ops.addStretch(1)
             ops.addWidget(gear)
@@ -516,7 +532,7 @@ class BatchPrintWindow(QMainWindow):
             self.table.setCellWidget(row, 5, operations)
 
             profile = QComboBox()
-            profile.setToolTip("选择已保存的打印配置，应用到这个文件")
+            profile.setToolTip(tr("选择已保存的打印配置，应用到这个文件"))
             self._populate_profile_combo(profile, item.profile_name)
             profile.currentIndexChanged.connect(
                 lambda *_, record=item, widget=profile: self._on_profile_changed(record, widget)
@@ -538,7 +554,7 @@ class BatchPrintWindow(QMainWindow):
         combo.blockSignals(True)
         try:
             combo.clear()
-            combo.addItem("手动设置", "")
+            combo.addItem(tr("手动设置"), "")
             for name in self.profile_store.names():
                 combo.addItem(name, name)
             index = combo.findData(selected) if selected else 0
@@ -557,7 +573,7 @@ class BatchPrintWindow(QMainWindow):
             return
         options = self.profile_store.options(name)
         if options is None:
-            QMessageBox.warning(self, "打印配置", f"找不到配置“{name}”。")
+            QMessageBox.warning(self, tr("打印配置"), tr("找不到配置“{p0}”。", p0=name))
             self._populate_profile_combo(combo, item.profile_name)
             return
         item.options = replace(options, page_indices=list(item.indices), copies=item.copies)
@@ -569,7 +585,7 @@ class BatchPrintWindow(QMainWindow):
         self._update_summary()
         self._update_preview_for_current()
         self._update_printer_hint()
-        self.statusBar().showMessage(f"已为 {item.name} 应用打印配置：{name}", 5000)
+        self.statusBar().showMessage(tr("已为 {p0} 应用打印配置：{p1}", p0=item.name, p1=name), 5000)
 
     def _style_status(self, label: QLabel, state: str) -> None:
         color = {
@@ -615,9 +631,9 @@ class BatchPrintWindow(QMainWindow):
         self.preview.source = None
         self.preview.sheets = []
         self.preview.update()
-        self.preview_name.setText("未选择文件")
-        self.preview_info.setText("选择左侧文件查看打印预览")
-        self.preview_label.setText("第 0 / 0 张纸")
+        self.preview_name.setText(tr("未选择文件"))
+        self.preview_info.setText(tr("选择左侧文件查看打印预览"))
+        self.preview_label.setText(tr("第 0 / 0 张纸"))
         self.btn_preview_prev.setEnabled(False)
         self.btn_preview_next.setEnabled(False)
 
@@ -642,8 +658,8 @@ class BatchPrintWindow(QMainWindow):
                 self.preview.update()
                 self.preview_name.setText(item.name)
                 self.preview_name.setToolTip(item.path)
-                self.preview_info.setText(f"无法预览：{exc}")
-                self.preview_label.setText("第 0 / 0 张纸")
+                self.preview_info.setText(tr("无法预览：{p0}", p0=exc))
+                self.preview_label.setText(tr("第 0 / 0 张纸"))
                 self.btn_preview_prev.setEnabled(False)
                 self.btn_preview_next.setEnabled(False)
                 return
@@ -654,12 +670,12 @@ class BatchPrintWindow(QMainWindow):
         self.preview_name.setText(item.name)
         self.preview_name.setToolTip(item.path)
         if item.range_error:
-            self.preview_info.setText(f"页码范围无效：{item.range_error}")
+            self.preview_info.setText(tr("页码范围无效：{p0}", p0=item.range_error))
         else:
-            layout = "小册子" if item.options.layout == "booklet" else (
-                f"{item.options.columns} 列 × {item.options.rows} 行")
-            profile = f" · 配置：{item.profile_name}" if item.profile_name else ""
-            self.preview_info.setText(f"{len(item.indices)} 页 · {layout}{profile}")
+            layout = tr("小册子") if item.options.layout == "booklet" else (
+                tr("{p0} 列 × {p1} 行", p0=item.options.columns, p1=item.options.rows))
+            profile = tr(" · 配置：{p0}", p0=item.profile_name) if item.profile_name else ""
+            self.preview_info.setText(tr("{p0} 页 · {p1}{p2}", p0=len(item.indices), p1=layout, p2=profile))
         self._update_preview_navigation(self.preview.sheet_index)
 
     def _update_preview_navigation(self, index: int) -> None:
@@ -667,7 +683,7 @@ class BatchPrintWindow(QMainWindow):
             return
         total = self.preview.sheet_count
         current = index + 1 if total else 0
-        self.preview_label.setText(f"第 {current} / {total} 张纸" if total else "没有可打印的纸张")
+        self.preview_label.setText(tr("第 {p0} / {p1} 张纸", p0=current, p1=total) if total else tr("没有可打印的纸张"))
         self.btn_preview_prev.setEnabled(current > 1)
         self.btn_preview_next.setEnabled(0 < current < total)
 
@@ -696,7 +712,7 @@ class BatchPrintWindow(QMainWindow):
         else:
             self.check_all.setCheckState(Qt.CheckState.PartiallyChecked)
         self._syncing_table = False
-        self.btn_remove.setText(f"移除选中（{selected}/{len(self.items)}）")
+        self.btn_remove.setText(tr("移除选中（{p0}/{p1}）", p0=selected, p1=len(self.items)))
         self.btn_remove.setEnabled(selected > 0 and not self._printing)
         self.btn_clear.setEnabled(bool(self.items) and not self._printing)
 
@@ -732,7 +748,7 @@ class BatchPrintWindow(QMainWindow):
         item.state = state
         label = self._status_labels.get(item.path)
         if label is not None:
-            label.setText(STATUS_TEXT.get(state, "待打印"))
+            label.setText(tr(STATUS_TEXT.get(state, "待打印")))
             self._style_status(label, state)
 
     def _clear_state(self) -> None:
@@ -750,7 +766,7 @@ class BatchPrintWindow(QMainWindow):
             return
         selected = [item for item in self.items if item.selected]
         if not selected:
-            QMessageBox.information(self, "批量打印", "请先勾选要移除的文件。")
+            QMessageBox.information(self, tr("批量打印"), tr("请先勾选要移除的文件。"))
             return
         self.items = [item for item in self.items if not item.selected]
         self._rebuild_table()
@@ -766,7 +782,7 @@ class BatchPrintWindow(QMainWindow):
     def clear_queue(self) -> None:
         if self._printing or not self.items:
             return
-        if QMessageBox.question(self, "清空批量打印", f"要移除全部 {len(self.items)} 个文件吗？") \
+        if QMessageBox.question(self, tr("清空批量打印"), tr("要移除全部 {p0} 个文件吗？", p0=len(self.items))) \
                 != QMessageBox.StandardButton.Yes:
             return
         self.items.clear()
@@ -778,7 +794,7 @@ class BatchPrintWindow(QMainWindow):
         if self._printing:
             return
         if not self.items:
-            QMessageBox.information(self, "打印设置", "请先添加要打印的文件。")
+            QMessageBox.information(self, tr("打印设置"), tr("请先添加要打印的文件。"))
             return
         current_row = self.table.currentRow()
         preview = item or (self.items[current_row] if 0 <= current_row < len(self.items) else None)
@@ -847,8 +863,8 @@ class BatchPrintWindow(QMainWindow):
         row = self.table.currentRow()
         reference = self.items[row] if 0 <= row < len(self.items) else (
             next((item for item in self.items if item.selected), self.items[0] if self.items else None))
-        name = (reference.options.printer_name if reference else "") or self._printer_name() or "未选择打印机"
-        text = f"打印机：{name}"
+        name = (reference.options.printer_name if reference else "") or self._printer_name() or tr("未选择打印机")
+        text = tr("打印机：{p0}", p0=name)
         if reference is not None and reference.options.paper is not None:
             from PyQt6.QtGui import QPageSize
             text += f" · {QPageSize(reference.options.paper).name()}"
@@ -867,22 +883,23 @@ class BatchPrintWindow(QMainWindow):
             except Exception:
                 continue
         self.summary.setText(
-            f"总计 {len(self.items)} 个文件 · 已选 {len(selected)} 个 · 共 {pages} 页 · 耗纸 {sheets} 张"
+            tr("总计 {p0} 个文件 · 已选 {p1} 个 · 共 {p2} 页 · 耗纸 {p3} 张",
+               p0=len(self.items), p1=len(selected), p2=pages, p3=sheets)
         )
         invalid = [item for item in selected if item.range_error or not item.indices]
         printer = self._printer_name()
         missing_printer = [item for item in selected
                            if not (item.options.printer_name or printer)]
         if not self.items:
-            hint = "点击“添加文件”或直接拖入 PDF、Word、Excel。"
+            hint = tr("点击“添加文件”或直接拖入 PDF、Word、Excel。")
         elif not selected:
-            hint = "请勾选要打印的文件。"
+            hint = tr("请勾选要打印的文件。")
         elif invalid:
-            hint = "有文件的页码范围无效，请检查红色输入框。"
+            hint = tr("有文件的页码范围无效，请检查红色输入框。")
         elif missing_printer:
-            hint = "有文件没有设置打印机，请打开“批量打印设置”或选择带打印机的配置。"
+            hint = tr("有文件没有设置打印机，请打开“批量打印设置”或选择带打印机的配置。")
         else:
-            hint = "按列表顺序逐个发送到打印机；多份打印默认逐份装订。"
+            hint = tr("按列表顺序逐个发送到打印机；多份打印默认逐份装订。")
         self.action_hint.setText(hint)
         self.btn_start.setEnabled(
             bool(selected) and not invalid and not missing_printer and not self._printing)
@@ -906,15 +923,16 @@ class BatchPrintWindow(QMainWindow):
             if not (item.options.printer_name or default_printer)
         ]
         if not selected:
-            QMessageBox.warning(self, "没有可打印的文件", "请勾选至少一个要打印的文件。")
+            QMessageBox.warning(self, tr("没有可打印的文件"), tr("请勾选至少一个要打印的文件。"))
             return
         if invalid:
-            QMessageBox.warning(self, "页码范围无效", "请先修正标记为红色的页码范围。")
+            QMessageBox.warning(self, tr("页码范围无效"), tr("请先修正标记为红色的页码范围。"))
             return
         if missing_printer:
             QMessageBox.warning(
-                self, "没有可用的打印机",
-                f"有 {len(missing_printer)} 个文件没有设置打印机，请先在“批量打印设置”或配置中选择打印机。",
+                self, tr("没有可用的打印机"),
+                tr("有 {p0} 个文件没有设置打印机，请先在“批量打印设置”或配置中选择打印机。",
+                   p0=len(missing_printer)),
             )
             return
         self._printing = True
@@ -926,11 +944,11 @@ class BatchPrintWindow(QMainWindow):
         total = len(selected)
         failures: list[tuple[str, str]] = []
         cancelled = False
-        progress = QProgressDialog("正在准备打印…", "取消", 0, total * 1000, self)
-        progress.setWindowTitle("批量打印")
+        progress = QProgressDialog(tr("正在准备打印…"), tr("取消"), 0, total * 1000, self)
+        progress.setWindowTitle(tr("批量打印"))
         progress.setWindowModality(Qt.WindowModality.ApplicationModal)
         progress.setMinimumDuration(0)
-        progress.setCancelButtonText("取消")
+        progress.setCancelButtonText(tr("取消"))
         progress.setAutoClose(False)
         progress.setAutoReset(False)
         progress.show()
@@ -943,10 +961,10 @@ class BatchPrintWindow(QMainWindow):
                 self._set_state(item, "printing")
                 item_printer = item.options.printer_name or default_printer
                 if not item_printer:
-                    failures.append((item.name, "没有可用的打印机。"))
+                    failures.append((item.name, tr("没有可用的打印机。")))
                     self._set_state(item, "failed")
                     continue
-                progress.setLabelText(f"正在打印 {item.name}（{index + 1}/{total}） · {item_printer}")
+                progress.setLabelText(tr("正在打印 {p0}（{p1}/{p2}） · {p3}", p0=item.name, p1=index + 1, p2=total, p3=item_printer))
                 options = replace(item.options, page_indices=list(item.indices),
                                   copies=item.copies, printer_name=item_printer)
 
@@ -983,29 +1001,63 @@ class BatchPrintWindow(QMainWindow):
             self._printing = False
             self._update_summary()
             if failures and not cancelled:
-                details = "\n".join(f"{name}：{reason}" for name, reason in failures[:5])
+                details = "\n".join(f"{name}: {reason}" for name, reason in failures[:5])
                 if len(failures) > 5:
-                    details += f"\n另有 {len(failures) - 5} 个文件未完成。"
+                    details += "\n" + tr("另有 {p0} 个文件未完成。", p0=len(failures) - 5)
                 QMessageBox.warning(
-                    self, "部分文件未打印",
-                    f"已发送 {self.printed_files} 个文件，{len(failures)} 个未完成。\n\n{details}",
+                    self, tr("部分文件未打印"),
+                    tr("已发送 {p0} 个文件，{p1} 个未完成。\n\n{p2}",
+                       p0=self.printed_files, p1=len(failures), p2=details),
                 )
             if cancelled:
                 QMessageBox.information(
-                    self, "已取消打印",
-                    "已请求停止发送。已经交给打印机的页面可能仍会打印，可在系统打印队列中取消。",
+                    self, tr("已取消打印"),
+                    tr("已请求停止发送。已经交给打印机的页面可能仍会打印，可在系统打印队列中取消。"),
                 )
             elif self.printed_files:
-                self.statusBar().showMessage(f"已发送 {self.printed_files} 个文件的打印任务", 8000)
+                self.statusBar().showMessage(tr("已发送 {p0} 个文件的打印任务", p0=self.printed_files), 8000)
+
+    def _change_language(self, code: str) -> None:
+        if code == i18n.current_language():
+            return
+        i18n.set_language(code)
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("需要重启"))
+        box.setText(tr("语言已更改，重启后生效。当前文件列表不会保留。"))
+        restart = box.addButton(tr("立即重启"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("稍后"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is restart:
+            self._restart_application()
+        else:
+            self.statusBar().showMessage(tr("语言已更改，重启后生效。"), 8000)
+
+    def _restart_application(self) -> None:
+        try:
+            if getattr(sys, "frozen", False):
+                program, arguments = sys.executable, []
+            else:
+                program = sys.executable
+                arguments = [str(Path(__file__).with_name("main.py"))]
+            creationflags = 0
+            if os.name == "nt":
+                creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+            subprocess.Popen(
+                [program, *arguments], cwd=str(Path(__file__).resolve().parent),
+                close_fds=True, creationflags=creationflags,
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, tr("需要重启"), tr("无法自动重启：{p0}", p0=exc))
+            return
+        QApplication.quit()
 
     # ------------------------------------------------------------- lifecycle
     def _show_about(self) -> None:
         QMessageBox.about(
-            self, "关于批量打印",
-            "批量打印 · 免安装版\n\n"
-            "支持 PDF、Word、Excel 的批量打印与预览。\n"
-            "Word/Excel 需要本机安装 Microsoft Office 或 LibreOffice。\n"
-            "所有文件均在本机处理，不上传网络。",
+            self, tr("关于批量打印"),
+            tr("批量打印 · 免安装版\n\n支持 PDF、Word、Excel 的批量打印与预览。\n"
+               "Word/Excel 需要本机安装 Microsoft Office 或 LibreOffice。\n"
+               "所有文件均在本机处理，不上传网络。") + f"\n\nv{__version__}",
         )
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt callback

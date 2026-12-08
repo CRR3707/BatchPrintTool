@@ -9,6 +9,7 @@ import sys
 
 from PyQt6.QtGui import QPageSize
 
+from i18n import tr
 from print_options import PrintOptions
 
 
@@ -102,9 +103,9 @@ class ProfileStore:
     def save(self, name: str, options: PrintOptions) -> None:
         name = name.strip()
         if not name:
-            raise ProfileError("配置名称不能为空。")
+            raise ProfileError(tr("配置名称不能为空。"))
         if len(name) > 60:
-            raise ProfileError("配置名称不能超过 60 个字符。")
+            raise ProfileError(tr("配置名称不能超过 60 个字符。"))
         self._profiles[name] = PrintOptions(**{
             **serialize_profile(options),
             "paper": options.paper,
@@ -132,4 +133,4 @@ class ProfileStore:
             )
             os.replace(temporary, self.path)
         except OSError as exc:
-            raise ProfileError(f"无法保存打印配置：{exc}") from exc
+            raise ProfileError(tr("无法保存打印配置：{p0}", p0=exc)) from exc

@@ -12,6 +12,10 @@ import tempfile
 import time
 import uuid
 
+import i18n
+from i18n import tr
+
+
 WORD_SUFFIXES = {".doc", ".docx", ".docm", ".rtf", ".odt"}
 EXCEL_SUFFIXES = {".xls", ".xlsx", ".xlsm", ".xltx", ".xltm"}
 PDF_SUFFIXES = {".pdf"}
@@ -34,7 +38,7 @@ def document_kind(path: str | os.PathLike) -> str | None:
 
 
 def kind_label(kind: str) -> str:
-    return {"pdf": "PDF", "word": "Word", "excel": "Excel"}.get(kind, "文件")
+    return {"pdf": "PDF", "word": "Word", "excel": "Excel"}.get(kind, tr("文件"))
 
 
 def _soffice_path() -> str | None:
@@ -94,7 +98,7 @@ def _convert_word_com(src: Path, out: Path) -> None:
             except Exception as exc:
                 last_error = exc
         if app is None:
-            raise ConversionError(str(last_error or "无法启动 Word"))
+            raise ConversionError(str(last_error or tr("无法启动 Word")))
         app.Visible = False
         app.DisplayAlerts = 0
         try:
@@ -140,7 +144,7 @@ def _convert_excel_com(src: Path, out: Path) -> None:
             except Exception as exc:
                 last_error = exc
         if app is None:
-            raise ConversionError(str(last_error or "无法启动 Excel"))
+            raise ConversionError(str(last_error or tr("无法启动 Excel")))
         app.Visible = False
         app.DisplayAlerts = False
         workbook = app.Workbooks.Open(str(src), ReadOnly=True, UpdateLinks=0)
@@ -162,7 +166,7 @@ def _convert_excel_com(src: Path, out: Path) -> None:
 def _convert_libreoffice(src: Path, out: Path, cancel=None) -> None:
     soffice = _soffice_path()
     if not soffice:
-        raise ConversionError("未找到 LibreOffice")
+        raise ConversionError(tr("未找到 LibreOffice"))
     with tempfile.TemporaryDirectory(prefix="bpt-lo-") as folder:
         command = [
             soffice, "--headless", "--nologo", "--nodefault", "--nolockcheck",
@@ -181,16 +185,16 @@ def _convert_libreoffice(src: Path, out: Path, cancel=None) -> None:
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill()
-                raise ConversionError("已取消转换。")
+                raise ConversionError(tr("已取消转换。"))
             if time.monotonic() - started > 180:
                 process.kill()
-                raise ConversionError("LibreOffice 转换超过 180 秒，已停止。")
+                raise ConversionError(tr("LibreOffice 转换超过 180 秒，已停止。"))
             time.sleep(0.2)
         if process.returncode != 0:
-            raise ConversionError(f"LibreOffice 转换失败（退出码 {process.returncode}）。")
+            raise ConversionError(tr("LibreOffice 转换失败（退出码 {p0}）。", p0=process.returncode))
         candidates = list(Path(folder).glob("*.pdf"))
         if not candidates:
-            raise ConversionError("LibreOffice 没有生成 PDF 文件。")
+            raise ConversionError(tr("LibreOffice 没有生成 PDF 文件。"))
         shutil.copyfile(candidates[0], out)
 
 
@@ -200,9 +204,9 @@ def convert_to_pdf(src: str | os.PathLike, out_dir: str | os.PathLike, *, cancel
     folder.mkdir(parents=True, exist_ok=True)
     kind = document_kind(source)
     if kind not in ("word", "excel"):
-        raise ConversionError("只有 Word 和 Excel 文件需要转换。")
+        raise ConversionError(tr("只有 Word 和 Excel 文件需要转换。"))
     if not source.is_file():
-        raise ConversionError("文件不存在。")
+        raise ConversionError(tr("文件不存在。"))
     output = _output_path(source, folder)
     errors: list[str] = []
     if sys.platform == "win32":
@@ -212,7 +216,7 @@ def convert_to_pdf(src: str | os.PathLike, out_dir: str | os.PathLike, *, cancel
             else:
                 _convert_excel_com(source, output)
         except Exception as exc:
-            errors.append(f"Office 转换失败：{exc}")
+            errors.append(tr("Office 转换失败：{p0}", p0=exc))
             try:
                 if output.exists():
                     output.unlink()
@@ -222,20 +226,20 @@ def convert_to_pdf(src: str | os.PathLike, out_dir: str | os.PathLike, *, cancel
         if not output.is_file() or output.stat().st_size == 0:
             _convert_libreoffice(source, output, cancel=cancel)
     except Exception as exc:
-        errors.append(f"LibreOffice 转换失败：{exc}")
+        errors.append(tr("LibreOffice 转换失败：{p0}", p0=exc))
     if not output.is_file() or output.stat().st_size == 0:
         if not converter_available(kind):
-            raise ConversionError(
+            raise ConversionError(tr(
                 "未找到 Microsoft Office 或 LibreOffice。\n"
-                "Word/Excel 文件需要先安装 Office 或 LibreOffice 才能预览和打印；"
-                "也可以先另存为 PDF 再添加。"
-            )
-        raise ConversionError("转换 Word/Excel 失败。" + ("\n" + "\n".join(errors) if errors else ""))
+                "Word/Excel 文件需要先安装 Office 或 LibreOffice 才能预览和打印；也可以先另存为 PDF 再添加。"
+            ))
+        raise ConversionError(tr("转换 Word/Excel 失败。") + ("\n" + "\n".join(errors) if errors else ""))
     return str(output)
 
 
 def worker_main(argv: list[str]) -> int:
     """CLI entry used in a child process so Office COM cannot crash the UI."""
+    i18n.initialize()
     if len(argv) != 3:
         return 2
     source, out_dir, result_path = argv
@@ -281,14 +285,14 @@ def convert_document(src: str | os.PathLike, out_dir: str | os.PathLike, *, canc
                 os.unlink(result_path)
             except OSError:
                 pass
-            raise ConversionError("已取消转换。")
+            raise ConversionError(tr("已取消转换。"))
         if time.monotonic() - started > 240:
             process.kill()
             try:
                 os.unlink(result_path)
             except OSError:
                 pass
-            raise ConversionError("转换超过 240 秒，已停止。")
+            raise ConversionError(tr("转换超过 240 秒，已停止。"))
         time.sleep(0.2)
     stdout, stderr = process.communicate()
     payload = None
@@ -304,11 +308,11 @@ def convert_document(src: str | os.PathLike, out_dir: str | os.PathLike, *, canc
             pass
     if not isinstance(payload, dict) or "ok" not in payload:
         detail = (stderr or stdout or "").strip()
-        raise ConversionError("转换进程异常退出。" + (f"\n{detail}" if detail else ""))
+        raise ConversionError(tr("转换进程异常退出。") + (f"\n{detail}" if detail else ""))
     if not payload.get("ok"):
-        raise ConversionError(payload.get("error") or "转换失败。")
+        raise ConversionError(payload.get("error") or tr("转换失败。"))
     pdf = str(payload.get("pdf") or "")
     if not pdf or not Path(pdf).is_file():
-        raise ConversionError("转换进程没有生成 PDF 文件。")
+        raise ConversionError(tr("转换进程没有生成 PDF 文件。"))
     return pdf
 
