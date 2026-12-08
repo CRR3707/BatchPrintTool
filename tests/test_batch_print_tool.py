@@ -177,6 +177,7 @@ def test_language_switch_translates_ui_and_persists(qapp, tmp_path, monkeypatch)
         assert window.btn_add.text() == "Add files…"
         assert window.table.horizontalHeaderItem(0).text() == "File name"
         assert window.menuBar().actions()[0].text() == "File"
+        assert any(action.text() == "Language" for action in window.menuBar().actions())
         assert window.statusBar().currentMessage() == "Ready"
         dialog = SettingsDialog(window, window.items, window.items[0], "all",
                                 window.items[0].options,

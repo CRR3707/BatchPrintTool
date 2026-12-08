@@ -41,6 +41,10 @@ GitHub 下载：[下载最新版 BatchPrintTool.exe](https://github.com/CRR3707/
 - 支持简体中文 / English 界面切换，语言菜单位于“语言 / Language”
 - 显示每个文件的打印状态、总页数、预计耗纸量；失败文件不阻塞后续文件
 
+## 语言切换
+
+顶部菜单选择 **语言 / Language**，可切换 **简体中文** 和 **English**。切换后按提示重启即可生效；语言设置保存在工具目录的 `BatchPrintTool.ini`，目录不可写时使用 `%APPDATA%\BatchPrintTool\settings.ini`。
+
 ## 运行源码
 
 在 `batch_print_tool` 目录中：
