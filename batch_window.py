@@ -10,7 +10,15 @@ import sys
 import tempfile
 
 import pymupdf
-from PyQt6.QtCore import Qt, QEventLoop, QSize, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import (
+    Qt,
+    QEventLoop,
+    QItemSelectionModel,
+    QSize,
+    QThread,
+    QTimer,
+    pyqtSignal,
+)
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -97,6 +105,12 @@ class BatchPrintWindow(QMainWindow):
         self._range_timer.setSingleShot(True)
         self._range_timer.setInterval(250)
         self._range_timer.timeout.connect(self._commit_ranges)
+        # Ctrl+click group captured just before a row widget steals the selection.
+        self._pending_group: list[DocumentItem] = []
+        self._pending_timer = QTimer(self)
+        self._pending_timer.setSingleShot(True)
+        self._pending_timer.setInterval(1500)
+        self._pending_timer.timeout.connect(self._drop_pending_group)
         self._file_icon_cache = {}
 
         central = QWidget()
@@ -167,6 +181,9 @@ class BatchPrintWindow(QMainWindow):
         self.btn_remove.clicked.connect(self.remove_selected)
         self.btn_clear = QPushButton("清空")
         self.btn_clear.clicked.connect(self.clear_queue)
+        self.btn_batch_edit = QPushButton("批量修改选中…")
+        self.btn_batch_edit.setToolTip("按住 Ctrl 点击多选文件后，一次性修改这些文件的打印配置")
+        self.btn_batch_edit.clicked.connect(self.batch_edit_selected)
         actions.addWidget(self.btn_add)
         actions.addWidget(self.btn_add_folder)
         actions.addSpacing(8)
@@ -174,6 +191,7 @@ class BatchPrintWindow(QMainWindow):
         actions.addWidget(self.btn_remove)
         actions.addWidget(self.btn_clear)
         actions.addStretch(1)
+        actions.addWidget(self.btn_batch_edit)
         layout.addLayout(actions)
 
         self.table = QTableWidget(0, 7)
@@ -182,6 +200,7 @@ class BatchPrintWindow(QMainWindow):
             "文件名", "文档页数", "打印页面范围", "份数", "状态", "操作", "打印配置",
         ])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setShowGrid(False)
         self.table.setIconSize(QSize(20, 20))
@@ -197,6 +216,7 @@ class BatchPrintWindow(QMainWindow):
         self.table.itemChanged.connect(self._on_item_changed)
         self.table.cellDoubleClicked.connect(self._on_cell_double_clicked)
         self.table.currentCellChanged.connect(self._on_current_cell_changed)
+        self.table.itemSelectionChanged.connect(self._on_selection_changed)
         layout.addWidget(self.table, 1)
         return card
 
@@ -466,6 +486,7 @@ class BatchPrintWindow(QMainWindow):
 
     # --------------------------------------------------------------- table
     def _rebuild_table(self) -> None:
+        highlighted = self._selected_rows() if self.items else []
         self._syncing_table = True
         self.table.setRowCount(0)
         self._status_labels = {}
@@ -519,7 +540,7 @@ class BatchPrintWindow(QMainWindow):
             gear = QToolButton()
             gear.setIcon(gear_icon(18))
             gear.setIconSize(QSize(18, 18))
-            gear.setToolTip(tr("单独设置这个文件"))
+            gear.setToolTip(tr("设置此文件；按住 Ctrl 多选时同步到所有选中文件"))
             gear.clicked.connect(lambda checked=False, record=item: self.open_settings(record))
             trash = QToolButton()
             trash.setIcon(trash_icon(18))
@@ -532,7 +553,7 @@ class BatchPrintWindow(QMainWindow):
             self.table.setCellWidget(row, 5, operations)
 
             profile = QComboBox()
-            profile.setToolTip(tr("选择已保存的打印配置，应用到这个文件"))
+            profile.setToolTip(tr("选择已保存的打印配置；按住 Ctrl 多选时同步应用到所有选中文件"))
             self._populate_profile_combo(profile, item.profile_name)
             profile.currentIndexChanged.connect(
                 lambda *_, record=item, widget=profile: self._on_profile_changed(record, widget)
@@ -543,7 +564,26 @@ class BatchPrintWindow(QMainWindow):
         self._sync_select_all()
         if self.items:
             self.table.setCurrentCell(0, 0)
+        if highlighted:
+            self._syncing_table = True
+            self.table.clearSelection()
+            for row in highlighted:
+                if row < self.table.rowCount():
+                    self._select_row_additive(row)
+            self._syncing_table = False
+        self._update_selection_hint()
         self._update_preview_for_current()
+
+    def _select_row_additive(self, row: int) -> None:
+        """Add a row to the highlight without dropping the others (Ctrl+click)."""
+        model = self.table.model()
+        if model is None or not (0 <= row < model.rowCount()):
+            return
+        # Plain Select|Rows only — adding Current would clear the other rows.
+        self.table.selectionModel().select(
+            model.index(row, 0),
+            QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows,
+        )
 
     def _file_icon(self, kind: str):
         if kind not in self._file_icon_cache:
@@ -568,24 +608,44 @@ class BatchPrintWindow(QMainWindow):
             return
         self._commit_ranges()
         name = combo.currentData() or ""
+        group = self._sync_group(item)
         if not name:
-            item.profile_name = ""
+            for record in group:
+                record.profile_name = ""
+            self._refresh_profile_combos(group)
+            if len(group) > 1:
+                self.statusBar().showMessage(
+                    tr("已同步清除 {p0} 个选中文件的打印配置。", p0=len(group)), 5000)
             return
         options = self.profile_store.options(name)
         if options is None:
             QMessageBox.warning(self, tr("打印配置"), tr("找不到配置“{p0}”。", p0=name))
             self._populate_profile_combo(combo, item.profile_name)
             return
-        item.options = replace(options, page_indices=list(item.indices), copies=item.copies)
-        item.profile_name = name
-        item.reset_for_retry()
-        if item.state not in ("restricted", "invalid"):
-            item.state = "pending"
-        self._set_state(item, item.state)
+        for record in group:
+            record.options = replace(options, page_indices=list(record.indices), copies=record.copies)
+            record.profile_name = name
+            record.reset_for_retry()
+            if record.state not in ("restricted", "invalid"):
+                record.state = "pending"
+            self._set_state(record, record.state)
+        self._refresh_profile_combos(group)
         self._update_summary()
         self._update_preview_for_current()
         self._update_printer_hint()
-        self.statusBar().showMessage(tr("已为 {p0} 应用打印配置：{p1}", p0=item.name, p1=name), 5000)
+        if len(group) > 1:
+            self.statusBar().showMessage(
+                tr("已为选中的 {p0} 个文件同步应用打印配置：{p1}", p0=len(group), p1=name), 5000)
+        else:
+            self.statusBar().showMessage(
+                tr("已为 {p0} 应用打印配置：{p1}", p0=item.name, p1=name), 5000)
+
+    def _refresh_profile_combos(self, group: list[DocumentItem]) -> None:
+        """Re-sync the profile dropdowns so a batch change is visible on every row."""
+        for record in group:
+            combo = self._profile_combos.get(record.path)
+            if combo is not None:
+                self._populate_profile_combo(combo, record.profile_name)
 
     def _style_status(self, label: QLabel, state: str) -> None:
         color = {
@@ -619,6 +679,72 @@ class BatchPrintWindow(QMainWindow):
                                  previous_row: int, previous_column: int) -> None:
         self._update_printer_hint()
         self._update_preview_for_current()
+
+    # ----------------------------------------------------------- multi-select
+    def _selected_rows(self) -> list[int]:
+        """Rows highlighted in the table (Ctrl/Shift+click), in queue order."""
+        rows = {index.row() for index in self.table.selectedIndexes()}
+        return sorted(row for row in rows if 0 <= row < len(self.items))
+
+    def _highlighted_items(self) -> list[DocumentItem]:
+        return [self.items[row] for row in self._selected_rows()]
+
+    def _sync_group(self, item: DocumentItem) -> list[DocumentItem]:
+        """Files that should follow a change made on `item`.
+
+        When the user Ctrl+clicks several rows and then edits one of them, the
+        whole highlighted group follows the change.
+
+        Clicking a widget inside a row makes Qt collapse the selection to that
+        single row, so the group captured before the click (`_pending_group`)
+        wins over whatever the table reports afterwards.
+        """
+        pending = self._pending_group
+        if pending and any(record is item for record in pending):
+            group = [record for record in self.items
+                     if any(record is member for member in pending)]
+            if len(group) > 1:
+                return group
+        group = self._highlighted_items()
+        if len(group) > 1 and any(record is item for record in group):
+            return group
+        return [item]
+
+    def _drop_pending_group(self) -> None:
+        """Forget the tracked multi-selection (safety net for stale groups)."""
+        self._pending_group = []
+
+    def _on_selection_changed(self) -> None:
+        if self._syncing_table:
+            return
+        rows = self._selected_rows()
+        # Keep the last real multi-selection. Clicking a row widget collapses the
+        # table selection to one row; that must not erase the user's Ctrl group.
+        if len(rows) > 1:
+            self._pending_group = [self.items[row] for row in rows]
+            self._pending_timer.start()
+        self._update_selection_hint()
+
+    def _update_selection_hint(self) -> None:
+        if not hasattr(self, "btn_batch_edit"):
+            return
+        count = len(self._selected_rows())
+        self.btn_batch_edit.setEnabled(count > 0 and not self._printing)
+        if count > 1:
+            self.btn_batch_edit.setText(tr("批量修改选中（{p0}）…", p0=count))
+        else:
+            self.btn_batch_edit.setText(tr("批量修改选中…"))
+
+    def batch_edit_selected(self) -> None:
+        if self._printing:
+            return
+        group = self._highlighted_items()
+        if not group:
+            QMessageBox.information(
+                self, tr("批量修改打印配置"),
+                tr("请先在列表中点选文件；按住 Ctrl 可多选。"))
+            return
+        self.open_settings(group[0], selected=group)
 
     def _preview_options(self, item: DocumentItem) -> PrintOptions:
         return replace(item.options, page_indices=list(item.indices), copies=item.copies)
@@ -790,7 +916,8 @@ class BatchPrintWindow(QMainWindow):
         self._update_summary()
 
     # ------------------------------------------------------------- settings
-    def open_settings(self, item: DocumentItem | None = None) -> None:
+    def open_settings(self, item: DocumentItem | None = None,
+                      selected: list[DocumentItem] | None = None) -> None:
         if self._printing:
             return
         if not self.items:
@@ -800,9 +927,20 @@ class BatchPrintWindow(QMainWindow):
         preview = item or (self.items[current_row] if 0 <= current_row < len(self.items) else None)
         if preview is None:
             preview = next((record for record in self.items if record.selected), self.items[0])
+        if selected is None and item is not None:
+            selected = self._sync_group(item)
+        group = list(selected or [])
+        multi = len(group) > 1
+        if multi:
+            scope = "selected"
+        elif group:
+            scope = "current"
+        else:
+            scope = "all"
         dialog = SettingsDialog(
-            self, self.items, preview, "current" if item else "all", preview.options,
+            self, self.items, preview, scope, preview.options,
             profile_store=self.profile_store,
+            selected_items=group if multi else [],
         )
         try:
             if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -813,7 +951,7 @@ class BatchPrintWindow(QMainWindow):
             scope = dialog.scope
             profile_name = dialog.active_profile
             preview = dialog.preview_item or preview
-            affected = self._affected_items(scope, preview)
+            affected = self._affected_items(scope, preview, group)
             for record in self.items:
                 record.options = replace(record.options, printer_name=chosen.printer_name)
             for record in affected:
@@ -828,12 +966,19 @@ class BatchPrintWindow(QMainWindow):
             self._rebuild_table()
             self._update_summary()
             self._update_printer_hint()
+            if len(affected) > 1 and scope == "selected":
+                self.statusBar().showMessage(
+                    tr("已同步修改 {p0} 个选中文件的打印配置。", p0=len(affected)), 6000)
         finally:
             dialog.deleteLater()
 
-    def _affected_items(self, scope: str, preview: DocumentItem | None) -> list[DocumentItem]:
+    def _affected_items(self, scope: str, preview: DocumentItem | None,
+                        selected: list[DocumentItem] | None = None) -> list[DocumentItem]:
         if scope == "all":
             return list(self.items)
+        if scope == "selected":
+            return [item for item in self.items
+                    if any(item is record for record in (selected or []))]
         if scope == "current":
             return [preview] if any(record is preview for record in self.items) else []
         return [item for item in self.items if item.kind == scope]
@@ -907,6 +1052,7 @@ class BatchPrintWindow(QMainWindow):
         self.btn_add.setEnabled(not self._printing)
         self.btn_add_folder.setEnabled(not self._printing)
         self.check_all.setEnabled(bool(self.items) and not self._printing)
+        self._update_selection_hint()
         self._sync_select_all()
         self._update_printer_hint()
 

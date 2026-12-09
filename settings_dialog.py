@@ -60,7 +60,8 @@ def grid_for_pages(pages: int) -> tuple[int, int]:
 class SettingsDialog(QDialog):
     def __init__(self, parent, items: list[DocumentItem], preview_item: DocumentItem,
                  scope: str, options: PrintOptions,
-                 profile_store: ProfileStore | None = None) -> None:
+                 profile_store: ProfileStore | None = None,
+                 selected_items: list[DocumentItem] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("打印设置")
         self.setWindowIcon(make_app_icon())
@@ -68,6 +69,9 @@ class SettingsDialog(QDialog):
         available = self.screen().availableGeometry()
         self.resize(min(1200, available.width() - 40), min(780, available.height() - 60))
         self.items = list(items)
+        # Rows highlighted with Ctrl+click in the main table; kept in queue order.
+        self.selected_items = [record for record in self.items
+                               if any(record is candidate for candidate in (selected_items or []))]
         self.preview_item = preview_item
         self.scope = scope
         self.profile_store = profile_store or ProfileStore()
@@ -121,13 +125,17 @@ class SettingsDialog(QDialog):
             "word": sum(1 for item in self.items if item.kind == "word"),
             "excel": sum(1 for item in self.items if item.kind == "excel"),
         }
-        rows = (
+        rows = [
             ("all", tr("全部文件 ({p0})", p0=len(self.items))),
+        ]
+        if self.selected_items:
+            rows.append(("selected", tr("选中的文件 ({p0})", p0=len(self.selected_items))))
+        rows.extend((
             ("pdf", tr("PDF 文档 ({p0})", p0=counts["pdf"])),
             ("word", tr("Word 文档 ({p0})", p0=counts["word"])),
             ("excel", tr("Excel 表格 ({p0})", p0=counts["excel"])),
             ("current", tr("当前文档")),
-        )
+        ))
         for scope, text in rows:
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, scope)
@@ -399,10 +407,14 @@ class SettingsDialog(QDialog):
         footer.addWidget(QLabel("应用于"))
         self.combo_scope = QComboBox()
         self.combo_scope.setMinimumWidth(150)
-        for scope, text in (
-            ("all", "全部文件"), ("pdf", "全部 PDF"), ("word", "全部 Word"),
+        scopes = [("all", "全部文件")]
+        if self.selected_items:
+            scopes.append(("selected", "选中的文件"))
+        scopes.extend((
+            ("pdf", "全部 PDF"), ("word", "全部 Word"),
             ("excel", "全部 Excel"), ("current", "当前文档"),
-        ):
+        ))
+        for scope, text in scopes:
             self.combo_scope.addItem(text, scope)
         self.combo_scope.currentIndexChanged.connect(self._on_scope_changed)
         footer.addWidget(self.combo_scope)
@@ -596,6 +608,8 @@ class SettingsDialog(QDialog):
     def _scope_items(self, scope: str) -> list[DocumentItem]:
         if scope == "all":
             return list(self.items)
+        if scope == "selected":
+            return list(self.selected_items)
         if scope == "current":
             return [self.preview_item] if self.preview_item is not None else []
         return [item for item in self.items if item.kind == scope]
@@ -605,8 +619,9 @@ class SettingsDialog(QDialog):
         if scope == "all":
             selected = next((item for item in items if item.selected), None)
             return selected or (items[0] if items else None)
-        if scope == "current" and self.preview_item is not None:
-            return self.preview_item
+        if scope in ("current", "selected") and self.preview_item is not None:
+            if scope == "current" or any(item is self.preview_item for item in items):
+                return self.preview_item
         return items[0] if items else None
 
     def _set_scope(self, scope: str, *, preview: bool = True) -> None:
@@ -897,7 +912,7 @@ class SettingsDialog(QDialog):
         self.btn_next.setEnabled(0 < current < total)
 
     def _preview_navigation_items(self) -> list[DocumentItem]:
-        if self.scope in ("pdf", "word", "excel"):
+        if self.scope in ("pdf", "word", "excel", "selected"):
             return self._scope_items(self.scope) or list(self.items)
         return list(self.items)
 

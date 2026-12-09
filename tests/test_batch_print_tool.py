@@ -7,9 +7,10 @@ import sys
 
 import pymupdf
 import pytest
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QPoint, QRectF, Qt
 from PyQt6.QtGui import QPageSize
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QToolButton
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -414,6 +415,247 @@ def test_settings_dialog_saves_named_profile(qapp, tmp_path, monkeypatch):
         assert options.page_indices == []
     finally:
         dialog.close()
+        window.close()
+
+
+def test_ctrl_multi_select_syncs_profile_dropdown(qapp, tmp_path):
+    source = _pdf(tmp_path / "source.pdf", 3)
+    window = BatchPrintWindow()
+    window.profile_store = ProfileStore(tmp_path / "profiles.json")
+    window.profile_store.save("两页发票", PrintOptions(
+        printer_name="Generated test printer", columns=2, rows=2, borders=True,
+    ))
+    window.add_paths([source])
+    try:
+        # Three queue entries pointing at the same PDF.
+        window.items.append(DocumentItem(
+            path=str(tmp_path / "second.pdf"), kind="pdf", pdf_path=source,
+            page_count=3, page_sizes=window.items[0].page_sizes, range_text="1-3",
+        ))
+        window.items.append(DocumentItem(
+            path=str(tmp_path / "third.pdf"), kind="pdf", pdf_path=source,
+            page_count=3, page_sizes=window.items[0].page_sizes, range_text="1-3",
+        ))
+        window._rebuild_table()
+
+        # Ctrl+click rows 0 and 2 (skip the middle one).
+        window.table.clearSelection()
+        window._select_row_additive(0)
+        window._select_row_additive(2)
+        assert window._selected_rows() == [0, 2]
+
+        combo = window.table.cellWidget(0, 6)
+        combo.setCurrentIndex(combo.findData("两页发票"))
+
+        # Both highlighted rows follow the change; the middle row is untouched.
+        assert window.items[0].profile_name == "两页发票"
+        assert window.items[2].profile_name == "两页发票"
+        assert window.items[1].profile_name == ""
+        for index in (0, 2):
+            assert window.items[index].options.columns == 2
+            assert window.items[index].options.rows == 2
+            assert window.items[index].options.borders
+            assert window.items[index].options.page_indices == [0, 1, 2]
+        assert window.items[1].options.columns == 1
+        # The dropdowns on the other highlighted rows are re-synced too.
+        assert window.table.cellWidget(2, 6).currentData() == "两页发票"
+        assert window.table.cellWidget(1, 6).currentData() == ""
+    finally:
+        window.close()
+
+
+def test_single_row_selection_only_changes_that_file(qapp, tmp_path):
+    source = _pdf(tmp_path / "source.pdf", 2)
+    window = BatchPrintWindow()
+    window.profile_store = ProfileStore(tmp_path / "profiles.json")
+    window.profile_store.save("单页", PrintOptions(columns=1, rows=1, borders=True))
+    window.add_paths([source])
+    try:
+        window.items.append(DocumentItem(
+            path=str(tmp_path / "second.pdf"), kind="pdf", pdf_path=source,
+            page_count=2, page_sizes=window.items[0].page_sizes, range_text="1-2",
+        ))
+        window._rebuild_table()
+        window.table.clearSelection()
+        window.table.selectRow(1)
+        combo = window.table.cellWidget(1, 6)
+        combo.setCurrentIndex(combo.findData("单页"))
+        assert window.items[1].profile_name == "单页"
+        assert window.items[0].profile_name == ""
+        assert not window.items[0].options.borders
+    finally:
+        window.close()
+
+
+def test_settings_dialog_selected_scope_covers_highlighted_rows(qapp, tmp_path):
+    source = _pdf(tmp_path / "source.pdf", 2)
+    window = BatchPrintWindow()
+    window.add_paths([source])
+    try:
+        for name in ("second.pdf", "third.pdf"):
+            window.items.append(DocumentItem(
+                path=str(tmp_path / name), kind="pdf", pdf_path=source,
+                page_count=2, page_sizes=window.items[0].page_sizes, range_text="1-2",
+            ))
+        window._rebuild_table()
+        group = [window.items[0], window.items[2]]
+        dialog = SettingsDialog(window, window.items, group[0], "selected",
+                                group[0].options, profile_store=ProfileStore(tmp_path / "p.json"),
+                                selected_items=group)
+        try:
+            assert dialog.scope == "selected"
+            assert dialog._scope_items("selected") == group
+            # The "selected" entry appears in both the scope list and the footer combo.
+            scopes = [dialog.category_list.item(row).data(Qt.ItemDataRole.UserRole)
+                      for row in range(dialog.category_list.count())]
+            assert "selected" in scopes
+            assert dialog.combo_scope.findData("selected") >= 0
+            # File navigation stays inside the highlighted group.
+            assert dialog._preview_navigation_items() == group
+        finally:
+            dialog.close()
+    finally:
+        window.close()
+
+
+def test_batch_edit_selected_applies_to_highlighted_rows(qapp, tmp_path, monkeypatch):
+    source = _pdf(tmp_path / "source.pdf", 2)
+    window = BatchPrintWindow()
+    window.add_paths([source])
+    try:
+        for name in ("second.pdf", "third.pdf"):
+            window.items.append(DocumentItem(
+                path=str(tmp_path / name), kind="pdf", pdf_path=source,
+                page_count=2, page_sizes=window.items[0].page_sizes, range_text="1-2",
+            ))
+        window._rebuild_table()
+        window.table.clearSelection()
+        window._select_row_additive(0)
+        window._select_row_additive(2)
+        chosen = PrintOptions(columns=2, rows=2, borders=True,
+                              printer_name="Generated test printer")
+        captured = {}
+
+        class FakeDialog:
+            def __init__(self, parent, items, preview_item, scope, options,
+                         profile_store=None, selected_items=None):
+                captured["scope"] = scope
+                captured["selected"] = list(selected_items or [])
+                self.scope = scope
+                self.preview_item = preview_item
+                self.active_profile = ""
+
+            def exec(self):
+                from PyQt6.QtWidgets import QDialog
+                return QDialog.DialogCode.Accepted
+
+            def options(self):
+                return chosen
+
+            def deleteLater(self):
+                pass
+
+        monkeypatch.setattr("batch_window.SettingsDialog", FakeDialog)
+        window.batch_edit_selected()
+
+        assert captured["scope"] == "selected"
+        assert len(captured["selected"]) == 2
+        assert window.items[0].options.columns == 2
+        assert window.items[2].options.columns == 2
+        assert window.items[0].options.borders and window.items[2].options.borders
+        # Row 1 was not highlighted, so it keeps its own layout.
+        assert window.items[1].options.columns == 1
+        assert not window.items[1].options.borders
+        # Per-file page ranges and copies survive the batch edit.
+        assert window.items[2].options.page_indices == [0, 1]
+        assert window.items[2].options.copies == 1
+    finally:
+        window.close()
+
+
+def test_ctrl_multi_select_survives_real_widget_click(qapp, tmp_path):
+    """Regression: clicking a row widget collapses the Qt selection to one row.
+
+    The sync group must therefore be tracked when rows are Ctrl+clicked, not
+    read back from the table at edit time.
+    """
+    source = _pdf(tmp_path / "source.pdf", 3)
+    window = BatchPrintWindow()
+    window.profile_store = ProfileStore(tmp_path / "profiles.json")
+    window.profile_store.save("两页发票", PrintOptions(
+        printer_name="Generated test printer", columns=2, rows=2, borders=True,
+    ))
+    window.add_paths([source])
+    try:
+        for name in ("second.pdf", "third.pdf"):
+            window.items.append(DocumentItem(
+                path=str(tmp_path / name), kind="pdf", pdf_path=source,
+                page_count=3, page_sizes=window.items[0].page_sizes, range_text="1-3",
+            ))
+        window._rebuild_table()
+        window.show()
+        qapp.processEvents()
+
+        # Real Ctrl+clicks on rows 0 and 2.
+        window.table.clearSelection()
+        for row in (0, 2):
+            y = window.table.visualRect(window.table.model().index(row, 0)).center().y()
+            pos = QPoint(window.table.columnViewportPosition(0) + 30, y)
+            QTest.mouseClick(window.table.viewport(), Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.ControlModifier, pos)
+        assert window._selected_rows() == [0, 2]
+
+        # A real press on the row widget collapses the table selection to one row.
+        combo = window.table.cellWidget(0, 6)
+        QTest.mouseClick(combo, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, combo.rect().center())
+        qapp.processEvents()
+        assert window._selected_rows() == [0]  # Qt collapsed it
+
+        # The change must still reach both Ctrl+clicked rows.
+        combo.setCurrentIndex(combo.findData("两页发票"))
+        assert window.items[0].profile_name == "两页发票"
+        assert window.items[2].profile_name == "两页发票"
+        assert window.items[1].profile_name == ""
+        assert window.items[2].options.columns == 2 and window.items[2].options.borders
+        assert window.items[1].options.columns == 1
+        assert window.table.cellWidget(2, 6).currentData() == "两页发票"
+    finally:
+        window.close()
+
+
+def test_gear_click_uses_ctrl_group(qapp, tmp_path, monkeypatch):
+    source = _pdf(tmp_path / "source.pdf", 2)
+    window = BatchPrintWindow()
+    window.add_paths([source])
+    captured = {}
+
+    def fake_open_settings(item=None, selected=None):
+        captured["group"] = [record.name for record in window._sync_group(item)]
+
+    monkeypatch.setattr(window, "open_settings", fake_open_settings)
+    try:
+        for name in ("second.pdf", "third.pdf"):
+            window.items.append(DocumentItem(
+                path=str(tmp_path / name), kind="pdf", pdf_path=source,
+                page_count=2, page_sizes=window.items[0].page_sizes, range_text="1-2",
+            ))
+        window._rebuild_table()
+        window.show()
+        qapp.processEvents()
+        window.table.clearSelection()
+        for row in (0, 1):
+            y = window.table.visualRect(window.table.model().index(row, 0)).center().y()
+            pos = QPoint(window.table.columnViewportPosition(0) + 30, y)
+            QTest.mouseClick(window.table.viewport(), Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.ControlModifier, pos)
+        gear = window.table.cellWidget(0, 5).findChild(QToolButton)
+        QTest.mouseClick(gear, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, gear.rect().center())
+        qapp.processEvents()
+        # The gear was pressed with rows 0 and 1 Ctrl+selected, so both must follow.
+        assert captured["group"] == [window.items[0].name, window.items[1].name]
+    finally:
         window.close()
 
 

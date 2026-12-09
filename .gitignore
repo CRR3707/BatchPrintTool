@@ -6,3 +6,4 @@ dist/
 *.profiles.json
 BatchPrintTool.ini
 .venv/
+.workbuddy/

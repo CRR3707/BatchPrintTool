@@ -142,6 +142,23 @@ EN = {
     "全选": "Select all",
     "移除选中": "Remove selected",
     "移除选中（{p0}/{p1}）": "Remove selected ({p0}/{p1})",
+    "批量修改选中…": "Batch edit selected…",
+    "批量修改选中（{p0}）…": "Batch edit selected ({p0})…",
+    "按住 Ctrl 点击多选文件后，一次性修改这些文件的打印配置":
+        "Ctrl+click to select several files, then edit their print settings at once",
+    "批量修改打印配置": "Batch edit print profile",
+    "请先在列表中点选文件；按住 Ctrl 可多选。":
+        "Select files in the list first; hold Ctrl to select several.",
+    "已为选中的 {p0} 个文件同步应用打印配置：{p1}":
+        "Applied print profile to {p0} selected files: {p1}",
+    "已同步清除 {p0} 个选中文件的打印配置。":
+        "Cleared the print profile of {p0} selected files.",
+    "已同步修改 {p0} 个选中文件的打印配置。":
+        "Updated the print settings of {p0} selected files.",
+    "设置此文件；按住 Ctrl 多选时同步到所有选中文件":
+        "Configure this file; when several rows are Ctrl-selected, all of them are updated",
+    "选择已保存的打印配置；按住 Ctrl 多选时同步应用到所有选中文件":
+        "Choose a saved print profile; when several rows are Ctrl-selected, it applies to all of them",
     "清空": "Clear",
     "文件名": "File name",
     "文档页数": "Pages",
@@ -268,6 +285,8 @@ EN = {
         "Settings changed; save them as a new profile to reuse.",
     "文档范围": "Document scope",
     "全部文件 ({p0})": "All files ({p0})",
+    "选中的文件 ({p0})": "Selected files ({p0})",
+    "选中的文件": "Selected files",
     "PDF 文档 ({p0})": "PDF documents ({p0})",
     "Word 文档 ({p0})": "Word documents ({p0})",
     "Excel 表格 ({p0})": "Excel workbooks ({p0})",
