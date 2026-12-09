@@ -1,6 +1,7 @@
 """The print settings dialog with a live sheet preview."""
 from __future__ import annotations
 
+from dataclasses import replace
 import subprocess
 import sys
 
@@ -516,6 +517,7 @@ class SettingsDialog(QDialog):
         if not name:
             self.active_profile = ""
             self.btn_delete_profile.setEnabled(False)
+            self._save_current_to_item()
             return
         options = self.profile_store.options(name)
         if options is None:
@@ -532,6 +534,7 @@ class SettingsDialog(QDialog):
         self.profile_hint.setText(tr("当前使用配置：{p0}", p0=name))
         self._update_control_visibility()
         self._refresh_preview()
+        self._save_current_to_item()
 
     def _save_profile(self) -> None:
         default = self.active_profile or tr("我的打印配置")
@@ -553,6 +556,7 @@ class SettingsDialog(QDialog):
             return
         self._reload_profiles(name)
         self.profile_hint.setText(tr("已保存配置：{p0}", p0=name))
+        self._save_current_to_item()
 
     def _delete_profile(self) -> None:
         name = self.combo_profile.currentData() or ""
@@ -569,6 +573,24 @@ class SettingsDialog(QDialog):
             return
         self._reload_profiles("")
         self.profile_hint.setText(tr("已删除配置：{p0}", p0=name))
+        self._save_current_to_item()
+
+    def _save_current_to_item(self) -> None:
+        """Persist the visible settings to the currently previewed file."""
+        item = self.preview_item
+        if item is None or self._loading:
+            return
+        options = replace(
+            self._collect_options(),
+            page_indices=list(item.indices),
+            copies=item.copies,
+        )
+        name = self.active_profile
+        if options == item.options and name == item.profile_name:
+            return
+        item.options = options
+        item.profile_name = name
+        item.reset_for_retry()
 
     # --------------------------------------------------------------- scope
     def _scope_items(self, scope: str) -> list[DocumentItem]:
@@ -624,6 +646,7 @@ class SettingsDialog(QDialog):
             self._set_scope("current", preview=False)
 
     def _set_preview_item(self, item: DocumentItem) -> None:
+        self._save_current_to_item()
         if self._source is not None:
             self._source.close()
             self._source = None

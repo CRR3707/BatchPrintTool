@@ -77,7 +77,7 @@ class ConvertThread(QThread):
 class BatchPrintWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle(tr("批量打印 · 免安装版"))
+        self.setWindowTitle(tr("批量打印工具-By CRR"))
         self.setWindowIcon(make_app_icon())
         self.setMinimumSize(1040, 600)
         available = self.screen().availableGeometry()
@@ -1055,7 +1055,7 @@ class BatchPrintWindow(QMainWindow):
     def _show_about(self) -> None:
         QMessageBox.about(
             self, tr("关于批量打印"),
-            tr("批量打印 · 免安装版\n\n支持 PDF、Word、Excel 的批量打印与预览。\n"
+            tr("批量打印工具-By CRR\n\n支持 PDF、Word、Excel 的批量打印与预览。\n"
                "Word/Excel 需要本机安装 Microsoft Office 或 LibreOffice。\n"
                "所有文件均在本机处理，不上传网络。") + f"\n\nv{__version__}",
         )

@@ -433,3 +433,12 @@ EN.update({
     "PDF 需要密码，无法预览。":
         "This PDF requires a password and cannot be previewed.",
 })
+
+
+EN.update({
+    "批量打印工具-By CRR": "Batch Print Tool - By CRR",
+    "批量打印工具-By CRR\n\n支持 PDF、Word、Excel 的批量打印与预览。\nWord/Excel 需要本机安装 Microsoft Office 或 LibreOffice。\n所有文件均在本机处理，不上传网络。":
+        "Batch Print Tool - By CRR\n\nBatch printing and preview for PDF, Word, and Excel.\n"
+        "Microsoft Office or LibreOffice is required for Word/Excel files.\n"
+        "All files are processed locally and are never uploaded.",
+})

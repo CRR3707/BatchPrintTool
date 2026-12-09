@@ -174,6 +174,7 @@ def test_language_switch_translates_ui_and_persists(qapp, tmp_path, monkeypatch)
     dialog = None
     try:
         window.add_paths([first])
+        assert window.windowTitle() == "Batch Print Tool - By CRR"
         assert window.btn_add.text() == "Add files…"
         assert window.table.horizontalHeaderItem(0).text() == "File name"
         assert window.menuBar().actions()[0].text() == "File"
@@ -192,6 +193,36 @@ def test_language_switch_translates_ui_and_persists(qapp, tmp_path, monkeypatch)
         i18n.set_language("zh-CN")
         i18n.initialize()
     assert i18n.current_language() == "zh-CN"
+
+
+def test_settings_navigation_autosaves_current_file(qapp, tmp_path):
+    first = _pdf(tmp_path / "first.pdf", 2)
+    second = _pdf(tmp_path / "second.pdf", 2)
+    window = BatchPrintWindow()
+    window.profile_store = ProfileStore(tmp_path / "profiles.json")
+    window.profile_store.save("Wide", PrintOptions(columns=2, rows=1, borders=True))
+    window.add_paths([first, second])
+    dialog = SettingsDialog(window, window.items, window.items[0], "all",
+                            window.items[0].options,
+                            profile_store=window.profile_store)
+    try:
+        dialog.check_borders.setChecked(True)
+        dialog.next_file()
+        assert window.items[0].options.borders is True
+        dialog.previous_file()
+        assert dialog.check_borders.isChecked()
+
+        dialog.combo_profile.setCurrentIndex(dialog.combo_profile.findData("Wide"))
+        assert window.items[0].profile_name == "Wide"
+        assert window.items[0].options.columns == 2
+        dialog.next_file()
+        dialog.previous_file()
+        assert dialog.active_profile == "Wide"
+        assert dialog.check_borders.isChecked()
+        assert dialog.spin_columns.value() == 2
+    finally:
+        dialog.close()
+        window.close()
 
 
 def test_batch_window_preview_follows_current_row(qapp, tmp_path):
