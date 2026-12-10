@@ -47,6 +47,7 @@ from PyQt6.QtWidgets import (
 )
 
 from models import DocumentItem, STATUS_TEXT
+import context_menu
 import i18n
 from i18n import tr, translate_ui
 from office_convert import (
@@ -300,11 +301,17 @@ class BatchPrintWindow(QMainWindow):
         folder = QAction(tr("添加文件夹…"), self)
         folder.setShortcut("Ctrl+Shift+O")
         folder.triggered.connect(self.add_folder)
+        self.action_context_menu = QAction(tr("注册 PDF 右键菜单"), self)
+        self.action_context_menu.setCheckable(True)
+        self.action_context_menu.setChecked(context_menu.is_registered())
+        self.action_context_menu.triggered.connect(self._toggle_context_menu)
         quit_action = QAction(tr("退出"), self)
         quit_action.setShortcut("Ctrl+Q")
         quit_action.triggered.connect(self.close)
         file_menu.addAction(add)
         file_menu.addAction(folder)
+        file_menu.addSeparator()
+        file_menu.addAction(self.action_context_menu)
         file_menu.addSeparator()
         file_menu.addAction(quit_action)
         help_menu = self.menuBar().addMenu(tr("帮助"))
@@ -1198,6 +1205,21 @@ class BatchPrintWindow(QMainWindow):
         QApplication.quit()
 
     # ------------------------------------------------------------- lifecycle
+    def _toggle_context_menu(self, checked: bool = False) -> None:
+        try:
+            if checked:
+                context_menu.register()
+                message = tr("已注册 PDF 右键菜单：选中单个 PDF 文件即可用本工具打印。")
+            else:
+                context_menu.unregister()
+                message = tr("已取消 PDF 右键菜单注册。")
+        except context_menu.ContextMenuError as exc:
+            self.action_context_menu.setChecked(context_menu.is_registered())
+            QMessageBox.warning(self, tr("右键菜单注册"), str(exc))
+            return
+        self.action_context_menu.setChecked(context_menu.is_registered())
+        QMessageBox.information(self, tr("右键菜单注册"), message)
+
     def _show_about(self) -> None:
         QMessageBox.about(
             self, tr("关于批量打印"),

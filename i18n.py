@@ -60,6 +60,13 @@ def current_language() -> str:
     return _language
 
 
+def settings() -> QSettings:
+    global _settings
+    if _settings is None:
+        initialize()
+    return _settings
+
+
 def set_language(code: str) -> None:
     global _language
     if code not in LANGUAGES:
@@ -460,4 +467,37 @@ EN.update({
         "Batch Print Tool - By CRR\n\nBatch printing and preview for PDF, Word, and Excel.\n"
         "Microsoft Office or LibreOffice is required for Word/Excel files.\n"
         "All files are processed locally and are never uploaded.",
+})
+
+
+EN.update({
+    # Explorer context menu
+    "注册 PDF 右键菜单": "Register PDF context menu",
+    "取消 PDF 右键菜单": "Unregister PDF context menu",
+    "右键菜单注册": "Context menu registration",
+    "右键菜单注册仅支持 Windows。": "Context menu registration is Windows-only.",
+    "注册右键菜单失败：{p0}": "Could not register the context menu: {p0}",
+    "取消右键菜单失败：{p0}": "Could not unregister the context menu: {p0}",
+    "已注册 PDF 右键菜单：选中单个 PDF 文件即可用本工具打印。":
+        "PDF context menu registered. Select a single PDF file to print it with this tool.",
+    "已取消 PDF 右键菜单注册。": "PDF context menu registration removed.",
+    # Donation screen
+    "小小支持，大大动力": "Small support, big motivation",
+    "这个 APP 免费给大家使用。\n如果你觉得还不错，可以打赏支持一下，帮助它继续变得更好。":
+        "This app is free for everyone.\nIf it helps, consider a small donation to keep it improving.",
+    "这个 APP 免费给大家使用。": "This app is free for everyone.",
+    "如果你觉得还不错，可以打赏支持一下，帮助它继续变得更好。":
+        "If it helps, consider a small donation to keep it improving.",
+    "请将收款码图片命名为\ndonate-qr.png\n放在程序旁边":
+        "Name your QR image\ndonate-qr.png\nand place it beside the program",
+    "扫码打赏 0.1 元": "Scan to donate ¥0.1",
+    "请在二维码页面停留 {p0} 秒后再点击“已打赏”。":
+        "Stay on this page for {p0} more seconds, then click “I donated”.",
+    "确认已完成打赏后，点击“已打赏”。":
+        "Once you have donated, click “I donated”.",
+    "打赏0.1元": "Donate ¥0.1",
+    "先不用啦": "Not now",
+    "取消打赏": "Cancel donation",
+    "已打赏": "I donated",
+    "感谢老板支持": "Thank you for your support!",
 })

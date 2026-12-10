@@ -20,6 +20,7 @@ if exist "..\.venv\Scripts\python.exe" (
   --hidden-import pythoncom ^
   --hidden-import pywintypes ^
   --hidden-import win32timezone ^
+  --add-data "docs\qr.png;donation" ^
   main.py
 
 if errorlevel 1 (

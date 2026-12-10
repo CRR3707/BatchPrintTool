@@ -10,7 +10,7 @@ import pytest
 from PyQt6.QtCore import QPoint, QRectF, Qt
 from PyQt6.QtGui import QPageSize
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QToolButton
+from PyQt6.QtWidgets import QApplication, QLabel, QToolButton
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -657,6 +657,163 @@ def test_gear_click_uses_ctrl_group(qapp, tmp_path, monkeypatch):
         assert captured["group"] == [window.items[0].name, window.items[1].name]
     finally:
         window.close()
+
+
+def test_context_menu_registration_with_fake_registry(qapp, monkeypatch):
+    import context_menu
+
+    class FakeKey:
+        def __init__(self, path, values):
+            self.path = path
+            self.values = values
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    store = {}
+
+    class FakeWinreg:
+        HKEY_CURRENT_USER = "HKCU"
+        KEY_READ = 0
+        KEY_WRITE = 1
+        REG_SZ = 2
+
+        @staticmethod
+        def OpenKey(root, path, reserved=0, access=0):
+            if path not in store:
+                raise FileNotFoundError(path)
+            return FakeKey(path, store[path])
+
+        @staticmethod
+        def CreateKey(root, path):
+            store.setdefault(path, {})
+            return FakeKey(path, store[path])
+
+        @staticmethod
+        def QueryValueEx(key, name):
+            return key.values[name], FakeWinreg.REG_SZ
+
+        @staticmethod
+        def SetValueEx(key, name, reserved, value_type, value):
+            key.values[name] = value
+
+        @staticmethod
+        def DeleteKey(root, path):
+            if path not in store:
+                raise FileNotFoundError(path)
+            if any(child.startswith(path + "\\") for child in store):
+                raise OSError("key not empty")
+            store.pop(path)
+
+    monkeypatch.setattr(context_menu, "winreg", FakeWinreg)
+    monkeypatch.setattr(context_menu, "is_windows", lambda: True)
+    monkeypatch.setattr(context_menu, "_notify_shell", lambda: None)
+
+    assert not context_menu.is_registered()
+    context_menu.register()
+    assert context_menu.is_registered()
+    assert store[context_menu.VERB_KEY]["MultiSelectModel"] == "Single"
+    assert context_menu.MENU_TITLE in store[context_menu.VERB_KEY].values()
+    assert "%1" in store[context_menu.COMMAND_KEY][""]
+    context_menu.unregister()
+    assert not context_menu.is_registered()
+
+
+def test_donation_page_requires_dwell_and_confirmation(qapp, tmp_path, monkeypatch):
+    import i18n
+    from donation_dialog import DonationDialog
+
+    settings_path = tmp_path / "settings.ini"
+    monkeypatch.setenv("BATCH_PRINT_TOOL_SETTINGS", str(settings_path))
+    i18n.initialize()
+    try:
+        assert DonationDialog.should_show()
+
+        # No countdown / dwell hint is shown on the QR page.
+        dialog = DonationDialog(dwell_ms=0)
+        dialog.btn_donate.click()
+        assert dialog.pages.currentIndex() == 1
+        assert dialog.btn_paid.isEnabled()
+        assert not hasattr(dialog, "wait_label")
+        dialog.btn_cancel.click()
+        assert DonationDialog.should_show()
+
+        # The paid button is clickable from the start, but an early click is a
+        # fake donation: ignored, nothing persisted, the page stays open.
+        dialog = DonationDialog(dwell_ms=60000)
+        dialog.btn_donate.click()
+        assert dialog.btn_paid.isEnabled()
+        dialog.btn_paid.click()
+        assert dialog._fake_click_rejected == 1
+        assert not dialog._confirmed
+        assert DonationDialog.should_show()
+        assert dialog.pages.currentIndex() == 1
+        dialog.reject()
+
+        # After the dwell time, a click is a real donation: fade-out thank-you.
+        dialog = DonationDialog(dwell_ms=0)
+        dialog.btn_donate.click()
+        dialog.btn_paid.click()
+        assert not DonationDialog.should_show()
+        assert dialog._confirmed
+        assert dialog.thanks.text() == "感谢老板支持"
+        assert not dialog.btn_cancel.isEnabled() and not dialog.btn_paid.isEnabled()
+        assert dialog._fade.duration() > 0
+        dialog._close_timer.stop()
+    finally:
+        monkeypatch.delenv("BATCH_PRINT_TOOL_SETTINGS", raising=False)
+        i18n.initialize()
+
+
+def test_donation_dialog_parent_arg_does_not_crash_on_click(qapp, tmp_path, monkeypatch):
+    """Regression: main.py calls DonationDialog(parent=window).
+
+    The first parameter used to be dwell_ms, so passing the main window made
+    dwell_ms a QWidget and clicking "打赏0.1元" crashed with a TypeError.
+    """
+    import i18n
+    from donation_dialog import DonationDialog
+
+    monkeypatch.setenv("BATCH_PRINT_TOOL_SETTINGS", str(tmp_path / "s.ini"))
+    i18n.initialize()
+    try:
+        parent = BatchPrintWindow()
+        dialog = DonationDialog(parent=parent)
+        assert isinstance(dialog.dwell_ms, (int, float))
+        dialog.show()
+        dialog.btn_donate.click()  # must not raise
+        qapp.processEvents()
+        assert dialog.pages.currentIndex() == 1
+        dialog.reject()
+        parent.close()
+    finally:
+        monkeypatch.delenv("BATCH_PRINT_TOOL_SETTINGS", raising=False)
+        i18n.initialize()
+
+
+def test_donation_initial_copy(qapp, tmp_path, monkeypatch):
+    import i18n
+    from donation_dialog import DonationDialog
+
+    monkeypatch.setenv("BATCH_PRINT_TOOL_SETTINGS", str(tmp_path / "s.ini"))
+    i18n.initialize()
+    try:
+        dialog = DonationDialog()
+        labels = [label.text() for label in dialog.findChildren(QLabel)]
+        tooltips = [label.toolTip() for label in dialog.findChildren(QLabel)]
+        assert "小小支持，大大动力" in labels
+        assert any("这个 APP 免费给大家使用。" in text for text in labels + tooltips)
+        assert dialog.btn_donate.text() == "打赏0.1元"
+        assert dialog.btn_skip.text() == "先不用啦"
+        assert dialog.btn_cancel.text() == "取消打赏"
+        assert dialog.btn_paid.text() == "已打赏"
+        assert not dialog.isModal()  # main window stays open alongside it
+    finally:
+        monkeypatch.delenv("BATCH_PRINT_TOOL_SETTINGS", raising=False)
+        i18n.initialize()
 
 
 def test_office_kind_and_pdf_conversion_rejection(tmp_path):
