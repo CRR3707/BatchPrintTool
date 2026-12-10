@@ -234,10 +234,11 @@ class DonationDialog(QDialog):
         return self._elapsed.isValid() and self._elapsed.elapsed() >= self.dwell_ms
 
     def confirm_donation(self) -> None:
-        # A click before the dwell time is treated as a fake donation: it is
-        # ignored completely, so the page still shows on the next launch.
+        # Any click closes the donation page. Only a click after the dwell time
+        # counts as a real donation and suppresses the page on future launches.
         if not self._waited_enough():
             self._fake_click_rejected += 1
+            self.reject()
             return
         self._confirmed = True
         i18n.settings().setValue(SETTINGS_KEY, True)

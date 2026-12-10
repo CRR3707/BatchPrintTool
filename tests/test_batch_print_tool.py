@@ -741,16 +741,16 @@ def test_donation_page_requires_dwell_and_confirmation(qapp, tmp_path, monkeypat
         dialog.btn_cancel.click()
         assert DonationDialog.should_show()
 
-        # The paid button is clickable from the start, but an early click is a
-        # fake donation: ignored, nothing persisted, the page stays open.
+        # Any click closes the page. An early click is a fake donation: it is
+        # counted as rejected, nothing is persisted, so it shows again next launch.
         dialog = DonationDialog(dwell_ms=60000)
         dialog.btn_donate.click()
         assert dialog.btn_paid.isEnabled()
         dialog.btn_paid.click()
         assert dialog._fake_click_rejected == 1
         assert not dialog._confirmed
+        assert not dialog.isVisible()
         assert DonationDialog.should_show()
-        assert dialog.pages.currentIndex() == 1
         dialog.reject()
 
         # After the dwell time, a click is a real donation: fade-out thank-you.
