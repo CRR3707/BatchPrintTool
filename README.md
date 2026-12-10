@@ -12,7 +12,7 @@
 
 GitHub 下载：[下载最新版 BatchPrintTool.exe](https://github.com/CRR3707/BatchPrintTool/releases/latest/download/BatchPrintTool.exe)
 
-当前版本：**v1.3.4** · [版本更新记录](CHANGELOG.md)
+当前版本：**v1.2.1** · [版本更新记录](CHANGELOG.md)
 
 ## 界面截图
 
